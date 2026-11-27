@@ -7,6 +7,9 @@
     "SUPABASE_URL": "https://bnisttontdosjgdwpeff.supabase.co",
     "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_OqiFDBmBOJtWTZau9cnueg_Q96uvhRG"
   },
+  "r2_buckets": [
+    { "binding": "MEDIA", "bucket_name": "socialmedia-media" }
+  ],
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
