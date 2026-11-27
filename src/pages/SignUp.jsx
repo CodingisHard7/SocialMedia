@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { MailCheck } from 'lucide-react';
 import { backend } from '@/api/backend';
 import AuthShell from '@/components/auth/AuthShell';
+import GoogleButton from '@/components/auth/GoogleButton';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -42,7 +43,8 @@ export default function SignUp() {
   return (
     <AuthShell title="Start your free trial" description="14 days, 1 client, no card needed."
       footer={<>Already have an account? <Link className="font-medium text-primary underline-offset-4 hover:underline" to="/login">Sign in</Link></>}>
-      <form onSubmit={submit} className="space-y-4" aria-busy={loading}>
+      <GoogleButton next={'/'} />
+      <form onSubmit={submit} className="mt-4 space-y-4" aria-busy={loading}>
         <div className="space-y-2">
           <Label htmlFor="fullName">Your name</Label>
           <Input id="fullName" autoComplete="name" required value={form.fullName} onChange={set('fullName')} />

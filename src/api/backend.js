@@ -32,6 +32,12 @@ export const backend = {
     async updatePassword(password) {
       return unwrap(await db().auth.updateUser({ password }));
     },
+    /** Sign in or sign up with Google; Google sends the user back to /auth/callback. */
+    async signInWithGoogle(next = '/') {
+      const redirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}`;
+      const { error } = await db().auth.signInWithOAuth({ provider: 'google', options: { redirectTo, queryParams: { prompt: 'select_account' } } });
+      if (error) throw new Error(/not enabled|unsupported provider/i.test(error.message) ? 'Google sign-in isn\'t switched on yet.' : error.message);
+    },
     async signOut() {
       await db().auth.signOut();
     },

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { backend } from '@/api/backend';
 import AuthShell from '@/components/auth/AuthShell';
+import GoogleButton from '@/components/auth/GoogleButton';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -30,7 +31,8 @@ export default function Login() {
   return (
     <AuthShell title="Welcome back" description="Sign in to manage your clients' content."
       footer={<>New here? <Link className="font-medium text-primary underline-offset-4 hover:underline" to="/signup">Start a free trial</Link></>}>
-      <form onSubmit={submit} className="space-y-4" aria-busy={loading}>
+      <GoogleButton next={safeNext(params.get('next'))} />
+      <form onSubmit={submit} className="mt-4 space-y-4" aria-busy={loading}>
         <div className="space-y-2">
           <Label htmlFor="email">Email</Label>
           <Input id="email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
