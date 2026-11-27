@@ -61,10 +61,10 @@ export async function handleWrite(req: Request): Promise<Response> {
       result = await callJson(access, { system: SYSTEM, user: prompt, schema: SCHEMA, maxTokens: 4000 });
     } catch (error) {
       await refundCredits(user.id, access, CREDITS, 'Write post failed');
-      await logUsage({ user_id: user.id, client_id: client.id, feature: 'write_post', provider: access.provider, model: access.model, ok: false });
+      await logUsage({ user_id: user.id, client_id: client.id, feature: 'write_post', provider: access.provider, model: access.model, managed: access.managed, ok: false });
       throw error;
     }
-    await logUsage({ user_id: user.id, client_id: client.id, feature: 'write_post', provider: access.provider, model: access.model, input_tokens: result.input, output_tokens: result.output, credits: access.managed ? CREDITS : 0 });
+    await logUsage({ user_id: user.id, client_id: client.id, feature: 'write_post', provider: access.provider, model: access.model, managed: access.managed, input_tokens: result.input, output_tokens: result.output, credits: access.managed ? CREDITS : 0 });
     const d = result.data || {};
     const overrides: Record<string, string> = {};
     if (platforms.includes('linkedin') && s(d.caption_linkedin, 3000)) overrides.linkedin = stripHashtags(s(d.caption_linkedin, 3000));

@@ -12,6 +12,7 @@ import AuthCallback from '@/pages/AuthCallback';
 import Clients from '@/pages/Clients';
 import Plans from '@/pages/Plans';
 import Settings from '@/pages/Settings';
+import Admin from '@/pages/Admin';
 import NotFound from '@/pages/NotFound';
 import ClientCalendar from '@/pages/ClientCalendar';
 import ClientSettings from '@/pages/ClientSettings';
@@ -59,6 +60,7 @@ export default function App() {
               <Route path="/clients/:clientId/settings" element={<ClientSettings />} />
               <Route path="/plans" element={<Plans />} />
               <Route path="/settings" element={<Settings />} />
+              <Route path="/admin" element={<Admin />} />
             </Route>
             <Route path="*" element={<NotFound />} />
           </Routes>

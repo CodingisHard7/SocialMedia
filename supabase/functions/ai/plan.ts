@@ -93,7 +93,7 @@ export async function handlePlan(req: Request): Promise<Response> {
 
     const unused = (open.length - rows.length) * CREDITS_PER_POST;
     if (unused > 0) { await refundCredits(user.id, access, unused, `Plan ${month} for ${client.name}`); charged -= unused; }
-    await logUsage({ user_id: user.id, client_id: client.id, feature: 'plan_month', provider: access.provider, model: access.model, input_tokens: inTokens, output_tokens: outTokens, credits: charged, ok: !failure });
+    await logUsage({ user_id: user.id, client_id: client.id, feature: 'plan_month', provider: access.provider, model: access.model, managed: access.managed, input_tokens: inTokens, output_tokens: outTokens, credits: charged, ok: !failure });
     if (!rows.length) throw new HttpError(`The AI couldn't draft the month: ${failure}`, 502);
 
     const { error: insertError } = await db.from('posts').insert(rows.map((r) => ({ ...r, user_id: user.id, client_id: client.id, month })));

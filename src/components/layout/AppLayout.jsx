@@ -3,9 +3,10 @@
  * a sidebar from tablet width up. Safe areas keep content clear of the notch and home bar.
  */
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { CalendarDays, CreditCard, LogOut, Settings as SettingsIcon, Users } from 'lucide-react';
+import { CalendarDays, CreditCard, LogOut, Settings as SettingsIcon, ShieldCheck, Users } from 'lucide-react';
 import { useAuth } from '@/lib/AuthContext';
 import { useEntitlement } from '@/hooks/useEntitlement';
+import { useIsAdmin } from '@/hooks/useIsAdmin';
 import { trialDaysLeft } from '@/lib/plans';
 import { APP_NAME } from '@/lib/app';
 import { cn } from '@/lib/utils';
@@ -15,6 +16,7 @@ const nav = [
   { to: '/plans', label: 'Plan', longLabel: 'Plan & billing', icon: CreditCard },
   { to: '/settings', label: 'Settings', icon: SettingsIcon },
 ];
+const adminItem = { to: '/admin', label: 'Admin', icon: ShieldCheck };
 
 function planLine(data) {
   if (!data) return '';
@@ -43,6 +45,8 @@ export default function AppLayout({ children }) {
   const { user, signOut } = useAuth();
   const navigate = useNavigate();
   const { pathname } = useLocation();
+  const isAdmin = useIsAdmin();
+  const items = isAdmin ? [...nav, adminItem] : nav;
   const handleSignOut = async () => { await signOut(); navigate('/login', { replace: true }); };
 
   return (
@@ -62,7 +66,7 @@ export default function AppLayout({ children }) {
           <span className="font-semibold">{APP_NAME}</span>
         </div>
         <nav aria-label="Main" className="flex flex-col gap-1 px-3">
-          {nav.map((item) => (
+          {items.map((item) => (
             <NavLink key={item.to} to={item.to}
               className={() => cn('flex items-center gap-2 rounded-lg px-3 py-2 text-sm',
                 isActive(item, pathname) ? 'bg-sidebar-accent font-medium text-sidebar-accent-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground')}>
@@ -86,8 +90,8 @@ export default function AppLayout({ children }) {
       </main>
 
       {/* Phone: bottom tab bar */}
-      <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-3 border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
-        {nav.map((item) => {
+      <nav aria-label="Main" className={cn('fixed inset-x-0 bottom-0 z-30 grid border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden', items.length === 4 ? 'grid-cols-4' : 'grid-cols-3')}>
+        {items.map((item) => {
           const active = isActive(item, pathname);
           return (
             <NavLink key={item.to} to={item.to} aria-current={active ? 'page' : undefined}

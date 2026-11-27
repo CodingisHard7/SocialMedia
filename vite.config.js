@@ -25,7 +25,7 @@ export default defineConfig({
     },
   },
   test: {
-    exclude: [...configDefaults.exclude, 'e2e/**'],
+    exclude: [...configDefaults.exclude, 'e2e/**', 'supabase/**'],
     setupFiles: ['./src/test/setup.js'],
   },
 });

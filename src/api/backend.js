@@ -50,6 +50,19 @@ export const backend = {
       unwrap(await invokeEdgeFunction(db(), 'ai/write', { client_id: clientId, post, instruction })),
   },
 
+  admin: {
+    isAdmin: async () => Boolean(unwrap(await db().rpc('is_admin'))),
+    aiConfig: async () => unwrap(await db().rpc('admin_ai_config')),
+    saveAiConfig: async ({ provider, model, inputPrice, outputPrice, apiKey }) => unwrap(await db().rpc('admin_save_ai_config', {
+      new_provider: provider, new_model: model || null, new_input_price: Number(inputPrice) || 0, new_output_price: Number(outputPrice) || 0, new_key: apiKey || null,
+    })),
+    testAi: async () => unwrap(await invokeEdgeFunction(db(), 'ai/test', {})),
+    users: async (days = 30) => unwrap(await db().rpc('admin_user_overview', { days })),
+    usageByFeature: async (days = 30) => unwrap(await db().rpc('admin_usage_by_feature', { days })),
+    adjustCredits: async (userId, amount, note) => unwrap(await db().rpc('admin_adjust_credits', { target_user_id: userId, credit_amount: amount, adjust_note: note || '' })),
+    setAccess: async (userId, unlimited, extendTrialDays = 0) => unwrap(await db().rpc('admin_set_access', { target_user_id: userId, unlimited, extend_trial_days: extendTrialDays })),
+  },
+
   storage: {
     status: async () => unwrap(await db().rpc('storage_status')),
   },

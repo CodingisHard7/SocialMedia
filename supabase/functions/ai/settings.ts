@@ -4,7 +4,6 @@
  */
 import { adminClient, authenticatedContext } from '../_shared/auth.ts';
 import { DEFAULT_MODELS, managedAccess, type Provider } from '../_shared/ai.ts';
-import { encryptSecret } from '../_shared/crypto.ts';
 import { json } from '../_shared/http.ts';
 
 const PROVIDERS: Provider[] = ['openai', 'anthropic', 'google'];
@@ -24,12 +23,12 @@ export async function handleSettings(req: Request): Promise<Response> {
     const db = adminClient();
 
     if (req.method === 'GET') {
-      const { data } = await db.from('ai_settings').select('provider, model, credential_ciphertext, updated_at').eq('user_id', user.id).maybeSingle();
-      const managed = managedAccess();
+      const { data } = await db.from('ai_settings').select('provider, model, credential_secret_id, updated_at').eq('user_id', user.id).maybeSingle();
+      const managed = await managedAccess();
       return json({
         provider: data?.provider || 'managed',
         model: data?.model || null,
-        has_key: Boolean(data?.credential_ciphertext),
+        has_key: Boolean(data?.credential_secret_id),
         managed_available: Boolean(managed),
         default_models: DEFAULT_MODELS,
       });
@@ -37,8 +36,10 @@ export async function handleSettings(req: Request): Promise<Response> {
     if (req.method !== 'PUT') return json({ error: 'Method not allowed' }, 405);
 
     const body = await req.json().catch(() => ({}));
+    const { data: existing } = await db.from('ai_settings').select('provider, credential_secret_id').eq('user_id', user.id).maybeSingle();
     if (body.provider === 'managed') {
-      await db.from('ai_settings').upsert({ user_id: user.id, provider: 'managed', model: null, credential_ciphertext: null, credential_iv: null });
+      if (existing?.credential_secret_id) await db.rpc('forget_secret', { secret_id: existing.credential_secret_id });
+      await db.from('ai_settings').upsert({ user_id: user.id, provider: 'managed', model: null, credential_secret_id: null });
       return json({ provider: 'managed', has_key: false });
     }
     if (!PROVIDERS.includes(body.provider)) return json({ error: 'Choose OpenAI, Anthropic or Google.' }, 400);
@@ -46,15 +47,14 @@ export async function handleSettings(req: Request): Promise<Response> {
     const model = typeof body.model === 'string' && body.model.trim() ? body.model.trim().slice(0, 100) : DEFAULT_MODELS[provider];
     const apiKey = typeof body.api_key === 'string' ? body.api_key.trim() : '';
 
-    const { data: existing } = await db.from('ai_settings').select('provider, credential_ciphertext').eq('user_id', user.id).maybeSingle();
     const update: Record<string, unknown> = { user_id: user.id, provider, model };
     if (apiKey) {
       if (apiKey.length < 20) return json({ error: 'That does not look like a complete API key.' }, 400);
       await checkKey(provider, apiKey);
-      const enc = await encryptSecret(apiKey);
-      update.credential_ciphertext = enc.ciphertext;
-      update.credential_iv = enc.iv;
-    } else if (existing?.provider !== provider || !existing?.credential_ciphertext) {
+      const { data: secretId, error: secretError } = await db.rpc('store_secret', { existing_id: existing?.credential_secret_id || null, secret_value: apiKey, secret_name: `user-ai-key-${user.id}` });
+      if (secretError) throw secretError;
+      update.credential_secret_id = secretId;
+    } else if (existing?.provider !== provider || !existing?.credential_secret_id) {
       return json({ error: 'Paste your API key.' }, 400);
     }
     const { error } = await db.from('ai_settings').upsert(update);

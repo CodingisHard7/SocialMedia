@@ -1,10 +1,9 @@
 /**
  * One way to call an AI model for Mosscal, whichever provider powers the account.
- *   managed  = Mosscal's own key (MANAGED_AI_PROVIDER + its API key secret), paid with credits
+ *   managed  = Mosscal's own key, set on the Admin page (stored in Supabase Vault), paid with credits
  *   openai / anthropic / google = the user's own key, no credits
  */
 import { adminClient } from './auth.ts';
-import { decryptSecret } from './crypto.ts';
 
 export type Provider = 'openai' | 'anthropic' | 'google';
 export type AiAccess = { provider: Provider; model: string; apiKey: string; managed: boolean };
@@ -17,7 +16,12 @@ export const DEFAULT_MODELS: Record<Provider, string> = {
 const KEY_SECRETS: Record<Provider, string> = { openai: 'OPENAI_API_KEY', anthropic: 'ANTHROPIC_API_KEY', google: 'GEMINI_API_KEY' };
 const isProvider = (v: unknown): v is Provider => v === 'openai' || v === 'anthropic' || v === 'google';
 
-export function managedAccess(): AiAccess | null {
+/** Mosscal AI as set on the Admin page. Falls back to Edge Function secrets if those exist. */
+export async function managedAccess(): Promise<AiAccess | null> {
+  const { data } = await adminClient().rpc('managed_ai_access');
+  if (data && isProvider(data.provider) && data.api_key) {
+    return { provider: data.provider, model: data.model || DEFAULT_MODELS[data.provider as Provider], apiKey: data.api_key, managed: true };
+  }
   const provider = Deno.env.get('MANAGED_AI_PROVIDER') || 'openai';
   if (!isProvider(provider)) return null;
   const apiKey = Deno.env.get(KEY_SECRETS[provider]);
@@ -26,14 +30,16 @@ export function managedAccess(): AiAccess | null {
 }
 
 export async function aiAccessFor(userId: string): Promise<AiAccess> {
-  const { data } = await adminClient().from('ai_settings').select('*').eq('user_id', userId).maybeSingle();
+  const db = adminClient();
+  const { data } = await db.from('ai_settings').select('provider, model, credential_secret_id').eq('user_id', userId).maybeSingle();
   const provider: unknown = data?.provider;
   if (data && isProvider(provider)) {
-    if (!data.credential_ciphertext || !data.credential_iv) throw new Error('Add your AI key in Settings → AI, or switch back to Mosscal AI.');
-    return { provider, model: data.model || DEFAULT_MODELS[provider], apiKey: await decryptSecret(data.credential_ciphertext, data.credential_iv), managed: false };
+    const { data: apiKey } = data.credential_secret_id ? await db.rpc('read_secret', { secret_id: data.credential_secret_id }) : { data: null };
+    if (!apiKey) throw new Error('Add your AI key in Settings → AI, or switch back to Mosscal AI.');
+    return { provider, model: data.model || DEFAULT_MODELS[provider], apiKey, managed: false };
   }
-  const managed = managedAccess();
-  if (!managed) throw new Error('Mosscal AI is not set up yet. Add your own AI key in Settings → AI.');
+  const managed = await managedAccess();
+  if (!managed) throw new Error('Mosscal AI is not set up yet. An admin can add the key on the Admin page, or you can use your own AI key in Settings → AI.');
   return managed;
 }
 
@@ -92,7 +98,7 @@ export async function callJson(a: AiAccess, opts: { system: string; user: string
   return { data: parseJson(r.text), input: r.input, output: r.output };
 }
 
-export async function logUsage(row: { user_id: string; client_id?: string | null; feature: string; provider: string; model: string; input_tokens?: number; output_tokens?: number; credits?: number; ok?: boolean }) {
+export async function logUsage(row: { user_id: string; client_id?: string | null; feature: string; provider: string; model: string; managed: boolean; input_tokens?: number; output_tokens?: number; credits?: number; ok?: boolean }) {
   await adminClient().from('ai_usage').insert(row);
 }
 
