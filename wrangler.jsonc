@@ -3,6 +3,9 @@
   "name": "socialmedia",
   "main": "worker/index.js",
   "compatibility_date": "2026-11-01",
+  "routes": [
+    { "pattern": "mosscal.ilanborowski.com", "custom_domain": true }
+  ],
   "vars": {
     "SUPABASE_URL": "https://bnisttontdosjgdwpeff.supabase.co",
     "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_OqiFDBmBOJtWTZau9cnueg_Q96uvhRG"
