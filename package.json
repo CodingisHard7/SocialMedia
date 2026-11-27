@@ -12,6 +12,7 @@
     "deploy": "vite build && wrangler deploy"
   },
   "dependencies": {
+    "@cloudflare/puppeteer": "^2.0.1",
     "@hookform/resolvers": "^4.1.2",
     "@paddle/paddle-js": "^1.6.4",
     "@radix-ui/react-accordion": "^1.2.3",

@@ -2,7 +2,11 @@
 //   GET    /media/<key>          a stored file (public, unguessable key)
 //   POST   /api/media?client=<id> upload one file (raw body), signed-in users only
 //   DELETE /api/media?key=<key>   delete one of your own files
+//   POST   /api/design            start an AI design or style guide run (see design/flow.js)
 import { checkUpload, cleanFileName, isMediaKey, isUuid, mediaKey } from './media.js';
+import { edge } from './design/flow.js';
+
+export { DesignFlow } from './design/flow.js';
 
 const json = (body, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
 
@@ -76,6 +80,26 @@ async function remove(request, env, user) {
   return json({ deleted: true });
 }
 
+/** Start a design run: the database checks plan, credits and ownership, then the workflow takes over. */
+async function startDesign(request, env, user) {
+  const body = await request.json().catch(() => ({}));
+  const res = await fetch(`${env.SUPABASE_URL}/functions/v1/design/start`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', apikey: env.SUPABASE_PUBLISHABLE_KEY, Authorization: user.authorization },
+    body: JSON.stringify({ kind: body.kind, client_id: body.client_id, post_id: body.post_id }),
+  });
+  const started = await res.json().catch(() => ({}));
+  if (!res.ok) return json({ error: started.error || 'Could not start the design.' }, res.status);
+  try {
+    await env.DESIGN_FLOW.create({ id: started.run.id, params: { run_id: started.run.id, token: started.token } });
+  } catch (error) {
+    await edge(env, 'finish', started.token, { run_id: started.run.id, ok: false, error: 'The design service could not start. Try again in a minute.' }).catch(() => {});
+    console.error('Workflow start failed', error);
+    return json({ error: 'The design service could not start. Try again in a minute.' }, 503);
+  }
+  return json({ run: started.run });
+}
+
 async function serve(request, env, key) {
   if (!isMediaKey(key)) return new Response('Not found', { status: 404 });
   const object = await env.MEDIA.get(key, { range: request.headers, onlyIf: request.headers });
@@ -107,6 +131,13 @@ export default {
         if (request.method === 'POST') return await upload(request, env, user);
         if (request.method === 'DELETE') return await remove(request, env, user);
         return json({ error: 'Method not allowed' }, 405);
+      }
+      if (url.pathname === '/api/design') {
+        if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+        if (!env.DESIGN_FLOW || !env.BROWSER) return json({ error: 'Design is not set up yet.' }, 503);
+        const user = await currentUser(request, env);
+        if (!user) return json({ error: 'Please sign in again.' }, 401);
+        return await startDesign(request, env, user);
       }
       return env.ASSETS.fetch(request);
     } catch (error) {

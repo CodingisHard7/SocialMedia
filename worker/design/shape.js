@@ -1,0 +1,212 @@
+/**
+ * Post design: prompts and pure helpers (tested). Ported from Mike's postDesign engine,
+ * which was proven on real client feeds: an HTML/CSS layout from the client's style guide,
+ * rendered, reviewed by an "art director" pass that sees the render plus measured layout
+ * problems, and revised up to twice. The best-scoring round wins.
+ */
+
+export const W = 1080;
+export const H = 1350;
+export const DEFAULT_FONTS = ['Montserrat', 'Inter', 'Playfair Display', 'Poppins', 'Oswald', 'Lora', 'DM Sans'];
+
+/** "Try another" walks through these, so each new run looks different. */
+export const LAYOUTS = [
+  'The client\'s most common layout (the first one in "Layouts we use", if the style guide lists them).',
+  'A different layout from the style guide than the most common one: mirror the composition or change the structure.',
+  'Your strongest idea for this specific post that still clearly belongs in this client\'s feed: e.g. a textured or solid brand-color card, an oversized keyword, a split photo, or a short list.',
+  'A clean, minimal layout: lots of breathing room, one strong headline, the photo as the hero.',
+];
+export const layoutFor = (attempt) => LAYOUTS[Math.abs(Number(attempt) || 0) % LAYOUTS.length];
+
+/** JSON from a model reply: a ```json block or the outermost {…}; tolerant of // comments and trailing commas. */
+export function extractJson(text) {
+  const t = String(text || '');
+  const m = t.match(/```json\s*([\s\S]*?)```/) || t.match(/(\{[\s\S]*\})/);
+  const raw = m ? m[1] : t;
+  try { return JSON.parse(raw); } catch {
+    return JSON.parse(raw.replace(/^\s*\/\/.*$/gm, '').replace(/,\s*([\]}])/g, '$1'));
+  }
+}
+
+/** The HTML document in a model reply. */
+export function extractHtml(text) {
+  const m = String(text || '').match(/```html\s*([\s\S]*?)```/);
+  if (!m) throw new Error('The design model did not return a layout. Please try again.');
+  return m[1].trim();
+}
+
+/** Text before the first code block: the designer's one-line rationale. */
+export function rationaleOf(text) {
+  return String(text || '').split('```')[0].replace(/\*\*/g, '').replace(/^rationale:\s*/i, '').trim().slice(0, 400);
+}
+
+/** Swap {{PLACEHOLDER}} tokens for real sources. */
+export function fillPlaceholders(html, map) {
+  return Object.entries(map).reduce((h, [k, v]) => (v ? h.split(`{{${k}}}`).join(v) : h), String(html));
+}
+
+/** Strip anything that could reach out of the page: scripts, handlers, frames, outside links. */
+export function safeHtml(html) {
+  return String(html || '')
+    .replace(/<script[\s\S]*?<\/script>/gi, '')
+    .replace(/<(iframe|object|embed|base|meta)\b[^>]*>/gi, '')
+    .replace(/<link\b[^>]*>/gi, '')
+    .replace(/\s(on[a-z]+)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/javascript:/gi, '');
+}
+
+/** Google Fonts stylesheet links for the allowed families. */
+export function fontLinks(families) {
+  return [...new Set(families)].filter((f) => /^[A-Za-z0-9 ]{2,40}$/.test(f))
+    .map((f) => `<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=${encodeURIComponent(f).replace(/%20/g, '+')}:wght@400;500;600;700;800;900&display=block">`)
+    .join('');
+}
+
+/** The final document: safe model HTML, real images, fonts loaded first. */
+export function buildDocument(html, map, families) {
+  const filled = fillPlaceholders(safeHtml(html), map);
+  const head = `${fontLinks(families)}<style>html,body{margin:0;padding:0}</style>`;
+  return /<head[^>]*>/i.test(filled) ? filled.replace(/<head[^>]*>/i, (m) => `${m}${head}`) : `<!doctype html><html><head>${head}</head><body>${filled}</body></html>`;
+}
+
+/** Layout problems from measured element boxes on a W×H canvas with a safe margin. */
+export function layoutProblems(boxes = [], { width = W, height = H, margin = 0.07 } = {}) {
+  const M = Math.round(width * margin);
+  const problems = [];
+  for (const b of boxes) {
+    if (b.x < 0 || b.y < 0 || b.x + b.w > width || b.y + b.h > height) problems.push(`${b.role} leaves the canvas`);
+    else if (b.x < M || b.x + b.w > width - M || b.y < M * 0.8 || b.y + b.h > height - M * 0.8) problems.push(`${b.role} is inside the outer ${M}px safe margin`);
+  }
+  const inside = (p, q) => p.x >= q.x - 2 && p.y >= q.y - 2 && p.x + p.w <= q.x + q.w + 2 && p.y + p.h <= q.y + q.h + 2;
+  for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+    const a = boxes[i]; const b = boxes[j];
+    if (a.role === b.role || inside(a, b) || inside(b, a)) continue;
+    const ox = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+    const oy = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+    if (ox > 4 && oy > 4) problems.push(`${a.role} overlaps ${b.role}`);
+  }
+  return problems;
+}
+
+/** Keep the best-scoring round. */
+export function better(best, round) {
+  return !best || (Number(round.score) || 0) > (Number(best.score) || 0) ? round : best;
+}
+
+export function designSystem({ fonts }) {
+  return `You are a senior social media designer at a marketing agency. You design finished, publish-ready social graphics in HTML/CSS, judged by an art director who knows this client's feed.
+
+Hard rules:
+- One complete HTML document. Canvas exactly ${W}×${H} px: body{margin:0;width:${W}px;height:${H}px;overflow:hidden;position:relative}. Absolute positioning is fine.
+- Fonts: only these families, already loaded (do not add font links): ${fonts.map((f) => `'${f}'`).join(', ')}.
+- Images only from these placeholders, used literally: {{PHOTO}} (the photo for this post) and {{LOGO}} (the client's logo). Use <img> or CSS background-image with object-fit / background-size cover and a chosen focal position. Keep the logo at its natural aspect ratio; put it on a calm area or a small panel so it stays legible.
+- No scripts, no external links, no other images.
+- Every text block and the logo carry data-role: "headline", "body", "cta", "logo", "kicker", "list"… and every text element also carries data-edit="text".
+- Follow the client's rules for text on the graphic. Never put prices, phone numbers or emoji on the graphic unless the style guide says the client does. Text must read on a phone: headline ≥ 64px, body ≥ 30px.
+- Strong contrast for text, never colliding with the photo's subject, but keep the photo alive like the client's real posts: gradients only where text sits (up to ~85% black there), the rest of the photo at most ~25% darkened. A flat near-black frame is a failure.
+Think like a designer: hierarchy, a grid, consistent margins, breathing room, one focal point.`;
+}
+
+export function designBrief({ ctx, layout, hasRefs }) {
+  const c = ctx.client; const p = ctx.post;
+  const website = String(c.website || '').replace(/^https?:\/\//, '').replace(/\/$/, '');
+  return `CLIENT: ${c.name}
+WEBSITE for any call to action: ${website || '(none: leave out the website)'}
+BRAND COLORS: ${(c.colors || []).map((x) => `${x.name || ''} ${x.hex}`.trim()).join(', ') || '(see style guide)'}
+BRAND NOTES:
+${c.brand_text || '(none)'}
+
+CLIENT STYLE GUIDE:
+${ctx.style.guide || '(No style guide yet. Design in a clean, professional style that suits the brand notes and colors.)'}
+${ctx.rules.avoid ? `\nNEVER mention or claim: ${ctx.rules.avoid}` : ''}
+
+${hasRefs ? 'The first images are the client\'s real recent posts: match this look and quality bar. ' : ''}The last image is the photo for this post ({{PHOTO}}).
+
+POST
+Type: ${p.post_type || '-'} · Topic: ${p.topic || '-'}
+Working headline: ${p.headline || '-'}
+Caption (published under the post, NOT on the graphic): ${String(p.caption || '-').slice(0, 1500)}
+Art direction note: ${p.visual_notes || '-'}
+
+YOUR TASK: ${layout} Use {{PHOTO}} as the main image. Write the on-graphic copy yourself (rewrite the headline if a punchier one fits the client's voice).
+Return a one-line design rationale, then the HTML in a \`\`\`html block.`;
+}
+
+export const CRITIQUE_SYSTEM = 'You are the client\'s art director reviewing a designer\'s social graphic before it goes to the client. Be demanding and concrete.';
+
+export function critiqueText({ ctx, problems, hasRefs }) {
+  return `The last image is the designer's render (${W}×${H}) for: "${ctx.post.topic || ctx.post.headline}". Measured layout problems (computed, treat as real): ${JSON.stringify(problems)}.
+
+Judge it as a finished post${hasRefs ? ' in this client\'s feed (the first images)' : ' for this brand'}: readability at phone size, hierarchy, alignment and margins, text/photo collisions, contrast, whether the photo stays visible and alive, copy quality, anything clipped, missing images or broken placeholders, polish.
+Return JSON only: {"score": 1-10, "issues": ["specific, actionable"], "verdict": "ship" | "revise"}. 9+ only if you would send it to the client as is.`;
+}
+
+export function reviseText({ review, problems, html }) {
+  return `This is your current render (last image). The art director's review:
+${JSON.stringify(review)}
+Measured problems: ${JSON.stringify(problems)}
+
+Fix every issue; keep what works. Current HTML:
+\`\`\`html
+${html}
+\`\`\`
+Return one line on what you changed, then the full revised HTML in a \`\`\`html block.`;
+}
+
+export const PHOTO_PROMPT_SYSTEM = 'You write prompts for a photorealistic image model. B-roll photography only: never any text, signs with words, logos, brand names, watermarks or readable license plates.';
+
+export function photoPromptText(ctx) {
+  const photo = (String(ctx.style.guide).match(/##\s*Photography[\s\S]*?(?=\n##\s|$)/i) || [''])[0].slice(0, 1500);
+  const p = ctx.post;
+  return `Client: ${ctx.client.name}.
+What they do: ${String(ctx.client.brand_text || '').slice(0, 800) || '(see post)'}
+Their photo style: ${photo || 'real, professional photography of their work and setting.'}
+Post: ${p.headline || ''} - ${p.topic || ''}. ${String(p.caption || '').slice(0, 500)}
+Art direction: ${p.visual_notes || ''}
+
+Write ONE b-roll photo prompt for a 2:3 portrait image a designer will put a headline over: a calmer, darker area lower-left for text; subject upper or right. Realistic light; people only as workers or customers whose faces aren't the focus. Return JSON {"prompt":"..."}.`;
+}
+
+export const GUIDE_SYSTEM = 'You are a senior social media art director. Be precise and concrete.';
+
+export function guideText({ name, brandText, refCount, site }) {
+  const sources = [
+    refCount ? `The first ${refCount} image${refCount === 1 ? ' is' : 's are'} the client's recent social posts, newest first.` : '',
+    site ? `The ${refCount ? 'last' : ''} image is a screenshot of the client's website (${site.url}). Fonts found on the site: ${site.fonts.join(', ') || 'unknown'}. Colors found on the site: ${site.colors.join(', ') || 'unknown'}.` : '',
+  ].filter(Boolean).join(' ');
+  return `Client: ${name}.
+${brandText ? `Brand notes:\n${brandText}\n` : ''}
+${sources}
+
+Write the style guide a new designer would need to make social posts that look like they came from this client's team.${refCount ? '' : ' There are no past posts yet, so translate the website\'s look into social posts: same colors, type character, photo style and tone.'}
+
+Write it in plain Markdown with these sections (use ## headings), concrete and measurable (proportions as % of the canvas, colors as hex, font character, sizes):
+## Format
+## Layouts we use  (3–6 layouts for 1080×1350 posts, most fitting first, each with where the photo, headline, body, logo and button sit)
+## Typography  (name Google Fonts that match the client's type)
+## Color
+## Photography
+## Logo
+## Call to action / buttons
+## Text on the graphic  (headline length, body length, tone, what never goes on the graphic)
+## Do
+## Don't
+
+No preamble, no closing remarks.`;
+}
+
+/** Popular Google Fonts we recognise when a style guide names them. */
+const GOOGLE_FONTS = ['Roboto', 'Open Sans', 'Lato', 'Montserrat', 'Poppins', 'Inter', 'Raleway', 'Oswald', 'Nunito', 'Nunito Sans',
+  'Playfair Display', 'Merriweather', 'Lora', 'PT Sans', 'PT Serif', 'Source Sans 3', 'Work Sans', 'Rubik', 'Mulish', 'Quicksand',
+  'Barlow', 'Barlow Condensed', 'DM Sans', 'DM Serif Display', 'Manrope', 'Karla', 'Libre Baskerville', 'Libre Franklin',
+  'Josefin Sans', 'Bebas Neue', 'Anton', 'Archivo', 'Cormorant Garamond', 'EB Garamond', 'Crimson Text', 'Fira Sans', 'Heebo',
+  'IBM Plex Sans', 'IBM Plex Serif', 'Jost', 'Kanit', 'Outfit', 'Plus Jakarta Sans', 'Sora', 'Space Grotesk', 'Urbanist',
+  'Figtree', 'Lexend', 'Cabin', 'Bitter', 'Arvo', 'Abril Fatface', 'Pacifico', 'Dancing Script', 'Great Vibes', 'Caveat',
+  'Satisfy', 'Righteous', 'Alfa Slab One', 'Zilla Slab', 'Roboto Slab', 'Roboto Condensed', 'Noto Sans', 'Noto Serif',
+  'Titillium Web', 'Exo 2', 'Prompt', 'Hind', 'Assistant', 'Red Hat Display', 'Syne', 'Fraunces', 'Instrument Serif', 'Archivo Black'];
+
+/** Font families a design may use: the client's own, any Google Fonts its style guide names, then safe defaults. */
+export function designFonts(brandFonts = [], guide = '') {
+  const named = GOOGLE_FONTS.filter((f) => new RegExp(`\\b${f.replace(/ /g, '\\s+')}\\b`, 'i').test(String(guide)));
+  return [...new Set([...brandFonts.map((f) => (typeof f === 'string' ? f : f?.family)).filter(Boolean), ...named, ...DEFAULT_FONTS])].slice(0, 12);
+}

@@ -1,0 +1,296 @@
+/**
+ * The design workflow (Cloudflare Workflows): each step is saved, so a long design run
+ * survives restarts and never hits a request time limit.
+ *
+ *   kind "design": prepare images → (AI photo) → layout → render ⇄ review → revise (×2) → save
+ *   kind "style":  prepare example posts → screenshot the website → write the style guide
+ *
+ * Data and money go through the Supabase "design" function with a one-run token; the AI key is
+ * fetched inside each step and never returned from one, so it is not stored with the run.
+ */
+import { WorkflowEntrypoint } from 'cloudflare:workers';
+import puppeteer from '@cloudflare/puppeteer';
+import { mediaKey } from '../media.js';
+import { generatePhoto, imagePart, toBase64, visionChat } from './ai.js';
+import {
+  better, buildDocument, CRITIQUE_SYSTEM, critiqueText, designBrief, designFonts, designSystem, extractHtml, extractJson,
+  GUIDE_SYSTEM, guideText, H, layoutFor, layoutProblems, PHOTO_PROMPT_SYSTEM, photoPromptText, rationaleOf, reviseText, W,
+} from './shape.js';
+
+const STEP = { retries: { limit: 1, delay: '10 seconds', backoff: 'constant' }, timeout: '15 minutes' };
+
+/** Call the Supabase design function for this run. */
+export async function edge(env, route, token, body) {
+  const res = await fetch(`${env.SUPABASE_URL}/functions/v1/design/${route}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', apikey: env.SUPABASE_PUBLISHABLE_KEY, ...(token ? { 'x-run-token': token } : {}) },
+    body: JSON.stringify(body),
+  });
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(payload.error || `Design service error (${res.status})`);
+  return payload;
+}
+
+async function bytesOf(env, key) {
+  const obj = await env.MEDIA.get(key);
+  if (!obj) throw new Error('A file for this design is missing.');
+  return new Uint8Array(await obj.arrayBuffer());
+}
+
+/** Resize with Cloudflare Images (never larger than the original). */
+async function shrink(env, bytes, { width, height, format = 'image/jpeg', quality = 82 }) {
+  const out = await env.IMAGES.input(new Response(bytes).body)
+    .transform({ width, ...(height ? { height } : {}), fit: 'scale-down' })
+    .output({ format, quality });
+  return new Uint8Array(await out.response().arrayBuffer());
+}
+
+async function putFinal(env, call, ctx, bytes, mime, name) {
+  const key = mediaKey(ctx.user_id, ctx.client.id, mime === 'image/png' ? 'png' : 'jpg');
+  await env.MEDIA.put(key, bytes, { httpMetadata: { contentType: mime, cacheControl: 'public, max-age=31536000, immutable' } });
+  await call('media', { key, mime, bytes: bytes.length, name });
+  return key;
+}
+
+function isPublicHost(host) {
+  const h = String(host).toLowerCase();
+  if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal')) return false;
+  if (/^\[|^[0-9.]+$/.test(h)) return false;
+  return /\.[a-z]{2,}$/.test(h);
+}
+
+/** Only fonts from Google and inline images may load inside a design. */
+async function lockDown(page) {
+  await page.setRequestInterception(true);
+  page.on('request', (req) => {
+    const url = req.url();
+    if (url.startsWith('data:') || url.startsWith('about:') || /^https:\/\/fonts\.(googleapis|gstatic)\.com\//.test(url)) req.continue();
+    else req.abort();
+  });
+}
+
+/** Render a design to PNG (for the post) and JPEG (for the review), and measure its layout. */
+async function render(env, html, { photo, logo, fonts }) {
+  const [p, l] = await Promise.all([bytesOf(env, photo), bytesOf(env, logo)]);
+  const doc = buildDocument(html, { PHOTO: `data:image/jpeg;base64,${toBase64(p)}`, LOGO: `data:image/png;base64,${toBase64(l)}` }, fonts);
+  const browser = await puppeteer.launch(env.BROWSER);
+  try {
+    const page = await browser.newPage();
+    await lockDown(page);
+    await page.setViewport({ width: W, height: H, deviceScaleFactor: 1 });
+    await page.setContent(doc, { waitUntil: 'networkidle0', timeout: 45000 });
+    await page.evaluate(async () => { await document.fonts.ready; });
+    const boxes = await page.evaluate(() => [...document.querySelectorAll('[data-role]')].map((el) => {
+      const range = document.createRange(); range.selectNodeContents(el);
+      const r = el.matches('img,svg') ? el.getBoundingClientRect() : range.getBoundingClientRect();
+      return { role: el.dataset.role, x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) };
+    }).filter((b) => b.w > 0 && b.h > 0));
+    const clip = { x: 0, y: 0, width: W, height: H };
+    const png = await page.screenshot({ type: 'png', clip });
+    const jpg = await page.screenshot({ type: 'jpeg', quality: 80, clip });
+    return { png: new Uint8Array(png), jpg: new Uint8Array(jpg), problems: layoutProblems(boxes) };
+  } finally {
+    await browser.close().catch(() => {});
+  }
+}
+
+/** A screenshot of the client's website, plus the fonts and colors it uses. */
+async function shootWebsite(env, url) {
+  const u = new URL(/^https?:\/\//i.test(url) ? url : `https://${url}`);
+  if (!/^https?:$/.test(u.protocol) || !isPublicHost(u.hostname)) throw new Error('That website address can\'t be read.');
+  const browser = await puppeteer.launch(env.BROWSER);
+  try {
+    const page = await browser.newPage();
+    await page.setViewport({ width: 1280, height: 1600, deviceScaleFactor: 1 });
+    await page.goto(u.toString(), { waitUntil: 'networkidle2', timeout: 40000 });
+    await new Promise((r) => setTimeout(r, 1500));
+    const found = await page.evaluate(() => {
+      const fonts = {}; const colors = {};
+      const hex = (c) => { const m = c.match(/\d+(\.\d+)?/g); if (!m || (m[3] !== undefined && Number(m[3]) < 0.5)) return null; return `#${m.slice(0, 3).map((n) => Number(n).toString(16).padStart(2, '0')).join('')}`.toUpperCase(); };
+      for (const el of document.querySelectorAll('h1,h2,h3,p,a,button,li,nav,header,footer,section,body')) {
+        const s = getComputedStyle(el);
+        const f = s.fontFamily.split(',')[0].replace(/["']/g, '').trim();
+        if (f) fonts[f] = (fonts[f] || 0) + 1;
+        for (const c of [s.color, s.backgroundColor]) { const h = hex(c); if (h) colors[h] = (colors[h] || 0) + 1; }
+      }
+      const top = (o, n) => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, n).map(([k]) => k);
+      return { fonts: top(fonts, 5), colors: top(colors, 8) };
+    });
+    const jpg = await page.screenshot({ type: 'jpeg', quality: 75 });
+    return { jpg: new Uint8Array(jpg), url: u.toString(), ...found };
+  } finally {
+    await browser.close().catch(() => {});
+  }
+}
+
+export class DesignFlow extends WorkflowEntrypoint {
+  async run(event, step) {
+    const { run_id: runId, token } = event.payload;
+    const call = (route, body = {}) => edge(this.env, route, token, { run_id: runId, ...body });
+    try {
+      const ctx = await step.do('context', STEP, () => call('context'));
+      const result = ctx.kind === 'style' ? await this.style(ctx, step, call) : await this.design(ctx, step, call);
+      await step.do('finish', STEP, () => call('finish', { ok: true, ...result }));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Something went wrong.';
+      await step.do('fail', STEP, () => call('finish', { ok: false, error: message })).catch(() => {});
+    }
+    await step.do('clean up', STEP, async () => {
+      const list = await this.env.MEDIA.list({ prefix: `tmp/${runId}/` });
+      if (list.objects.length) await this.env.MEDIA.delete(list.objects.map((o) => o.key));
+      return true;
+    }).catch(() => {});
+  }
+
+  async usage(call, design, r, extra = {}) {
+    await call('usage', { provider: design.provider, model: design.model, input: r.input, output: r.output, ...extra });
+  }
+
+  async design(ctx, step, call) {
+    const env = this.env;
+    const tmp = (name) => `tmp/${ctx.run_id}/${name}`;
+    const fonts = designFonts(ctx.client.fonts, ctx.style.guide);
+
+    const prep = await step.do('prepare images', STEP, async () => {
+      await call('progress', { step: 'Getting the images ready' });
+      const refs = [];
+      for (const [i, key] of ctx.style.reference_keys.slice(0, 5).entries()) {
+        const obj = await env.MEDIA.get(key);
+        if (!obj) continue;
+        await env.MEDIA.put(tmp(`ref-${i}.jpg`), await shrink(env, obj.body, { width: 480 }));
+        refs.push(tmp(`ref-${i}.jpg`));
+      }
+      const logoObj = ctx.client.logo?.key && await env.MEDIA.get(ctx.client.logo.key);
+      if (!logoObj) throw new Error('The client\'s logo couldn\'t be read. Upload it again in Client settings → Brand.');
+      await env.MEDIA.put(tmp('logo.png'), await shrink(env, logoObj.body, { width: 800, height: 800, format: 'image/png' }));
+      let photo = null;
+      if (ctx.post.photos[0]) {
+        const obj = await env.MEDIA.get(ctx.post.photos[0]);
+        if (obj) {
+          const original = new Uint8Array(await obj.arrayBuffer());
+          await env.MEDIA.put(tmp('photo.jpg'), await shrink(env, original, { width: 1600, height: 1600, quality: 86 }));
+          await env.MEDIA.put(tmp('photo-small.jpg'), await shrink(env, original, { width: 512 }));
+          photo = ctx.post.photos[0];
+        }
+      }
+      return { refs, photo };
+    });
+
+    let photoKey = prep.photo;
+    if (!photoKey) {
+      if (!ctx.style.ai_photos) throw new Error('AI photos are off for this client. Add one of their photos to the post first.');
+      const prompt = await step.do('photo idea', STEP, async () => {
+        await call('progress', { step: 'Planning the photo' });
+        const { design } = await call('access');
+        const r = await visionChat(design, { system: PHOTO_PROMPT_SYSTEM, parts: [{ type: 'text', text: photoPromptText(ctx) }], maxTokens: 4000 });
+        await this.usage(call, design, r, { first: true });
+        return String(extractJson(r.text).prompt || '').slice(0, 2000);
+      });
+      photoKey = await step.do('make photo', STEP, async () => {
+        await call('progress', { step: 'Making the photo' });
+        const { image } = await call('access');
+        if (!image) throw new Error('Your AI provider can\'t make photos. Add a photo to the post first.');
+        const made = await generatePhoto(image, prompt);
+        await call('usage', { provider: image.provider, model: image.model, input: 0, output: 0, images: 1 });
+        const key = await putFinal(env, call, ctx, made.bytes, made.mime === 'image/png' ? 'image/png' : 'image/jpeg', 'ai-photo');
+        await env.MEDIA.put(tmp('photo.jpg'), await shrink(env, made.bytes, { width: 1600, height: 1600, quality: 86 }));
+        await env.MEDIA.put(tmp('photo-small.jpg'), await shrink(env, made.bytes, { width: 512 }));
+        return key;
+      });
+    }
+
+    const refParts = async (n) => Promise.all(prep.refs.slice(0, n).map(async (k) => imagePart(await bytesOf(env, k))));
+    const first = await step.do('design', STEP, async () => {
+      await call('progress', { step: 'Designing the layout' });
+      const { design } = await call('access');
+      const parts = [...await refParts(5), imagePart(await bytesOf(env, tmp('photo-small.jpg'))),
+        { type: 'text', text: designBrief({ ctx, layout: layoutFor(ctx.attempt), hasRefs: prep.refs.length > 0 }) }];
+      const r = await visionChat(design, { system: designSystem({ fonts }), parts, maxTokens: 24000 });
+      await this.usage(call, design, r, { first: Boolean(prep.photo) });
+      return { html: extractHtml(r.text), rationale: rationaleOf(r.text) };
+    });
+
+    let html = first.html;
+    let best = null;
+    for (let round = 1; round <= 3; round++) {
+      const shot = await step.do(`render ${round}`, STEP, async () => {
+        await call('progress', { step: round === 1 ? 'Checking the design' : 'Checking the changes' });
+        const r = await render(env, html, { photo: tmp('photo.jpg'), logo: tmp('logo.png'), fonts });
+        await env.MEDIA.put(tmp(`r${round}.png`), r.png);
+        await env.MEDIA.put(tmp(`r${round}.jpg`), r.jpg);
+        return { png: tmp(`r${round}.png`), jpg: tmp(`r${round}.jpg`), problems: r.problems };
+      });
+      const review = await step.do(`review ${round}`, STEP, async () => {
+        const { design } = await call('access');
+        const parts = [...await refParts(3), imagePart(await bytesOf(env, shot.jpg)), { type: 'text', text: critiqueText({ ctx, problems: shot.problems, hasRefs: prep.refs.length > 0 }) }];
+        const r = await visionChat(design, { system: CRITIQUE_SYSTEM, parts, maxTokens: 6000 });
+        await this.usage(call, design, r);
+        const j = extractJson(r.text);
+        return { score: Number(j.score) || 0, issues: (Array.isArray(j.issues) ? j.issues : []).map(String).slice(0, 12), verdict: j.verdict === 'ship' ? 'ship' : 'revise' };
+      });
+      best = better(best, { html, png: shot.png, score: review.score, issues: review.issues });
+      if (review.verdict === 'ship' || review.score >= 9 || round === 3) break;
+      html = await step.do(`revise ${round}`, STEP, async () => {
+        await call('progress', { step: 'Improving the design' });
+        const { design } = await call('access');
+        const parts = [...await refParts(3), imagePart(await bytesOf(env, shot.jpg)), { type: 'text', text: reviseText({ review, problems: shot.problems, html }) }];
+        const r = await visionChat(design, { system: designSystem({ fonts }), parts, maxTokens: 24000 });
+        await this.usage(call, design, r);
+        return extractHtml(r.text);
+      });
+    }
+
+    const pngKey = await step.do('save design', STEP, async () => {
+      await call('progress', { step: 'Saving' });
+      return putFinal(env, call, ctx, await bytesOf(env, best.png), 'image/png', 'design.png');
+    });
+    return { png_key: pngKey, html: best.html, score: best.score, issues: best.issues, rationale: first.rationale, photo_key: photoKey, photo_ai: !prep.photo };
+  }
+
+  async style(ctx, step, call) {
+    const env = this.env;
+    const tmp = (name) => `tmp/${ctx.run_id}/${name}`;
+    const refs = await step.do('prepare examples', STEP, async () => {
+      await call('progress', { step: 'Looking at the example posts' });
+      const out = [];
+      for (const [i, key] of ctx.style.reference_keys.slice(0, 8).entries()) {
+        const obj = await env.MEDIA.get(key);
+        if (!obj) continue;
+        await env.MEDIA.put(tmp(`ref-${i}.jpg`), await shrink(env, obj.body, { width: 640 }));
+        out.push(tmp(`ref-${i}.jpg`));
+      }
+      return out;
+    });
+
+    let site = null;
+    if (ctx.client.website) {
+      try {
+        site = await step.do('read website', STEP, async () => {
+          await call('progress', { step: 'Looking at the website' });
+          const s = await shootWebsite(env, ctx.client.website);
+          const key = await putFinal(env, call, ctx, s.jpg, 'image/jpeg', 'website.jpg');
+          await env.MEDIA.put(tmp('site.jpg'), await shrink(env, s.jpg, { width: 900 }));
+          return { key, small: tmp('site.jpg'), url: s.url, fonts: s.fonts, colors: s.colors };
+        });
+      } catch (error) {
+        if (!refs.length) throw new Error(`Couldn't read ${ctx.client.website}: ${error instanceof Error ? error.message : 'unknown error'}. Add a few example posts instead.`);
+      }
+    }
+    if (!refs.length && !site) throw new Error('Add a few example posts or the client\'s website first.');
+
+    const guide = await step.do('write guide', STEP, async () => {
+      await call('progress', { step: 'Writing the style guide' });
+      const { design } = await call('access');
+      const parts = [
+        ...await Promise.all(refs.map(async (k) => imagePart(await bytesOf(env, k)))),
+        ...(site ? [imagePart(await bytesOf(env, site.small))] : []),
+        { type: 'text', text: guideText({ name: ctx.client.name, brandText: ctx.client.brand_text, refCount: refs.length, site }) },
+      ];
+      const r = await visionChat(design, { system: GUIDE_SYSTEM, parts, maxTokens: 12000 });
+      await this.usage(call, design, r, { first: true });
+      if (!r.text.trim()) throw new Error('The AI returned an empty style guide.');
+      return r.text.trim();
+    });
+    return { guide, site_shot_key: site?.key || null };
+  }
+}

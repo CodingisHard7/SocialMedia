@@ -4,13 +4,13 @@ export const isVideo = (m) => String(m?.mime || '').startsWith('video/');
 export const mediaUrl = (key) => `/media/${key.split('/').map(encodeURIComponent).join('/')}`;
 export const ACCEPT = 'image/png,image/jpeg,image/webp,video/mp4,video/quicktime,video/webm';
 
-async function token() {
+export async function token() {
   const { data } = await requireSupabase().auth.getSession();
   if (!data.session) throw new Error('Please sign in again.');
   return data.session.access_token;
 }
 
-async function readError(res) {
+export async function readError(res) {
   const body = await res.json().catch(() => null);
   if (res.status === 404 && !body) return 'Uploads only work on the live site, not in local preview.';
   return body?.error || `Upload failed (${res.status}).`;

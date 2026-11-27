@@ -16,7 +16,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { toast } from '@/components/ui/use-toast';
 import { Field, Select } from '@/components/forms/Fields';
 import { PROVIDER_LABEL } from '@/lib/ai';
-import { accessLabel, ago, compact, DEFAULT_PRICES, FEATURE_LABEL, money, totals } from '@/lib/admin';
+import { accessLabel, ago, compact, DEFAULT_PRICES, DESIGN_DEFAULTS, FEATURE_LABEL, money, totals } from '@/lib/admin';
 
 const TABS = [['ai', 'AI setup'], ['users', 'Users'], ['usage', 'Usage']];
 const PERIODS = [[7, '7 days'], [30, '30 days'], [90, '90 days'], [365, '12 months']];
@@ -107,7 +107,43 @@ function AiSetup() {
           {data.updated_at && <p className="text-xs text-muted-foreground">Last changed {ago(data.updated_at)}.</p>}
         </form>
       </Card>
+      <DesignSetup data={data} />
     </div>
+  );
+}
+
+function DesignSetup({ data }) {
+  const queryClient = useQueryClient();
+  const [form, setForm] = useState({});
+  const set = (patch) => setForm((f) => ({ ...f, ...patch }));
+  useEffect(() => {
+    setForm({ designModel: data.design_model || '', designInput: String(data.design_input_price_per_mtok ?? ''), designOutput: String(data.design_output_price_per_mtok ?? ''),
+      imageModel: data.image_model || '', imagePrice: String(data.image_price_each ?? '') });
+  }, [data]);
+  const save = useMutation({
+    mutationFn: () => backend.admin.saveDesignConfig(form),
+    onSuccess: (next) => { queryClient.setQueryData(['admin-ai-config'], next); toast({ title: 'Design AI saved' }); },
+    onError: fail('Could not save'),
+  });
+  const d = DESIGN_DEFAULTS[data.provider] || DESIGN_DEFAULTS.openai;
+  const imageNote = data.has_key?.openai ? 'Photos use your OpenAI key.' : data.has_key?.google ? 'Photos use your Google key.' : 'Add an OpenAI or Google key above to allow AI photos.';
+  return (
+    <Card title="Design AI" description="Designs need a stronger model that can see images. Each design is several calls, so it costs more than writing a caption.">
+      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+        <Field label="Design model" htmlFor="d-model" hint={`Leave empty for the default (${d.model}).`}>
+          <Input id="d-model" value={form.designModel || ''} onChange={(e) => set({ designModel: e.target.value })} placeholder={d.model} className="h-11 text-base" autoCapitalize="off" autoCorrect="off" />
+        </Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Input $ / 1M tokens" htmlFor="d-in"><Input id="d-in" inputMode="decimal" value={form.designInput || ''} onChange={(e) => set({ designInput: e.target.value })} className="h-11 text-base" /></Field>
+          <Field label="Output $ / 1M tokens" htmlFor="d-out"><Input id="d-out" inputMode="decimal" value={form.designOutput || ''} onChange={(e) => set({ designOutput: e.target.value })} className="h-11 text-base" /></Field>
+        </div>
+        <Field label="Photo model" htmlFor="i-model" hint={`${imageNote} Leave empty for the default${d.image ? ` (${d.image})` : ''}.`}>
+          <Input id="i-model" value={form.imageModel || ''} onChange={(e) => set({ imageModel: e.target.value })} placeholder={d.image || 'gpt-image-2'} className="h-11 text-base" autoCapitalize="off" autoCorrect="off" />
+        </Field>
+        <Field label="$ per AI photo" htmlFor="i-price"><Input id="i-price" inputMode="decimal" value={form.imagePrice || ''} onChange={(e) => set({ imagePrice: e.target.value })} className="h-11 text-base" /></Field>
+        <Button type="submit" className="h-11 w-full sm:w-auto" disabled={save.isPending}>{save.isPending && <Loader2 className="h-4 w-4 animate-spin" />}Save design AI</Button>
+      </form>
+    </Card>
   );
 }
 

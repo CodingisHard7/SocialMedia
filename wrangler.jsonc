@@ -3,6 +3,7 @@
   "name": "socialmedia",
   "main": "worker/index.js",
   "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
   "routes": [
     { "pattern": "mosscal.ilanborowski.com", "custom_domain": true }
   ],
@@ -12,6 +13,12 @@
   },
   "r2_buckets": [
     { "binding": "MEDIA", "bucket_name": "socialmedia-media" }
+  ],
+  // AI post design: headless Chrome, image resizing, and a durable workflow for long runs.
+  "browser": { "binding": "BROWSER" },
+  "images": { "binding": "IMAGES" },
+  "workflows": [
+    { "name": "mosscal-design", "binding": "DESIGN_FLOW", "class_name": "DesignFlow" }
   ],
   "assets": {
     "directory": "./dist",

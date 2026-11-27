@@ -1,0 +1,228 @@
+/**
+ * AI post design: the database side. The work itself runs on Cloudflare (a Workflow with
+ * Browser Rendering); it calls these routes with a one-run token.
+ *
+ *   POST start     (signed-in user)  check plan, client, post and credits; create the run
+ *   POST context   (run token)       everything the workflow needs, no keys
+ *   POST access    (run token)       the AI keys for this run (used inside a step, never stored)
+ *   POST progress  (run token)       "Writing the layout", "Reviewing"… for the app
+ *   POST usage     (run token)       log one AI call with its real cost
+ *   POST media     (run token)       register a file the workflow stored (storage limit)
+ *   POST finish    (run token)       save the result, or fail and refund
+ */
+import { adminClient, authenticatedContext } from '../_shared/auth.ts';
+import { json, handleOptions } from '../_shared/http.ts';
+import { brandText } from '../_shared/planShape.ts';
+import { managedAccess, refundCredits, spendCredits, type AiAccess, type Provider } from '../_shared/ai.ts';
+
+export const DESIGN_CREDITS = 20;
+export const STYLE_CREDITS = 5;
+const DESIGN_MODELS: Record<Provider, string> = { openai: 'gpt-5.5', anthropic: 'claude-sonnet-4-5', google: 'gemini-2.5-pro' };
+const IMAGE_MODELS = { openai: 'gpt-image-2', google: 'gemini-2.5-flash-image' } as const;
+
+class HttpError extends Error { constructor(message: string, public status = 400) { super(message); } }
+
+const sha256 = async (text: string) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))]
+  .map((b) => b.toString(16).padStart(2, '0')).join('');
+const randomToken = () => [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, '0')).join('');
+
+/** The run behind a token. Only running runs accept calls. */
+async function runFor(req: Request, body: { run_id?: string }) {
+  const token = req.headers.get('x-run-token') || '';
+  if (!token || !body.run_id) throw new HttpError('Unauthorized', 401);
+  const { data: run } = await adminClient().from('design_runs').select('*').eq('id', body.run_id).maybeSingle();
+  if (!run || run.token_hash !== await sha256(token)) throw new HttpError('Unauthorized', 401);
+  if (run.status !== 'running') throw new HttpError('This run has finished.', 409);
+  return run;
+}
+
+/** Which AI does a design: the user's own key, or Mosscal AI. Design needs a model that can see images. */
+async function designAccess(userId: string) {
+  const db = adminClient();
+  const { data: s } = await db.from('ai_settings').select('provider, credential_secret_id').eq('user_id', userId).maybeSingle();
+  if (s && s.provider !== 'managed') {
+    const provider = s.provider as Provider;
+    const { data: apiKey } = s.credential_secret_id ? await db.rpc('read_secret', { secret_id: s.credential_secret_id }) : { data: null };
+    if (!apiKey) throw new HttpError('Add your AI key in Settings → AI, or switch back to Mosscal AI.');
+    return {
+      managed: false,
+      design: { provider, model: DESIGN_MODELS[provider], apiKey },
+      image: provider === 'anthropic' ? null : { provider, model: IMAGE_MODELS[provider], apiKey },
+      prices: null,
+    };
+  }
+  const { data: m } = await db.rpc('managed_ai_access');
+  const base = await managedAccess();
+  if (!m || !base) throw new HttpError('Mosscal AI is not set up yet. An admin can add the key on the Admin page.');
+  const provider = base.provider;
+  const image = m.openai_key
+    ? { provider: 'openai', model: (provider === 'openai' && m.image_model) || IMAGE_MODELS.openai, apiKey: m.openai_key }
+    : m.google_key ? { provider: 'google', model: (provider === 'google' && m.image_model) || IMAGE_MODELS.google, apiKey: m.google_key } : null;
+  return {
+    managed: true,
+    design: { provider, model: m.design_model || DESIGN_MODELS[provider], apiKey: base.apiKey },
+    image,
+    prices: { input: Number(m.design_input_price_per_mtok), output: Number(m.design_output_price_per_mtok), image: Number(m.image_price_each) },
+  };
+}
+
+async function start(req: Request) {
+  const { user, userClient } = await authenticatedContext(req);
+  const body = await req.json().catch(() => ({}));
+  const kind = body.kind === 'style' ? 'style' : 'design';
+  const db = adminClient();
+
+  const { data: entitlement } = await userClient.rpc('current_entitlement');
+  if (!entitlement?.is_active) throw new HttpError('Your plan is not active. Choose a plan to keep using AI.', 402);
+  const { data: client } = await userClient.from('clients').select('id, name, website, brand').eq('id', body.client_id).is('archived_at', null).maybeSingle();
+  if (!client) throw new HttpError('Client not found.', 404);
+  const { data: style } = await db.from('client_styles').select('*').eq('client_id', client.id).maybeSingle();
+
+  let post = null;
+  if (kind === 'design') {
+    const { data } = await userClient.from('posts').select('id, format, media, is_placeholder').eq('id', body.post_id).eq('client_id', client.id).maybeSingle();
+    if (!data) throw new HttpError('Post not found.', 404);
+    if (['reel', 'story', 'video'].includes(data.format)) throw new HttpError('Designs are for image posts. Reels and videos use the client\'s own footage.');
+    if (!client.brand?.logo?.key) throw new HttpError(`Add ${client.name}'s logo first (Client settings → Brand).`);
+    const hasPhoto = (data.media || []).some((m: { mime?: string }) => String(m.mime).startsWith('image/'));
+    if (!hasPhoto && style?.ai_photos === false) throw new HttpError('AI photos are off for this client. Add one of their photos to the post first, then design it.');
+    post = data;
+  } else if (!(style?.reference_keys?.length) && !client.website) {
+    throw new HttpError('Add a few example posts or the client\'s website first.');
+  }
+
+  const { data: busy } = await db.from('design_runs').select('id').eq('client_id', client.id).eq('status', 'running')
+    .eq(kind === 'design' ? 'post_id' : 'kind', kind === 'design' ? post!.id : 'style').gt('created_at', new Date(Date.now() - 20 * 60_000).toISOString()).limit(1);
+  if (busy?.length) throw new HttpError(kind === 'design' ? 'This post is already being designed.' : 'The style guide is already being built.', 409);
+
+  const access = await designAccess(user.id);
+  if (kind === 'design' && !post!.media?.some((m: { mime?: string }) => String(m.mime).startsWith('image/')) && !access.image) {
+    throw new HttpError('Your AI provider can\'t make photos. Add a photo to the post first, or use Mosscal AI.');
+  }
+  const credits = access.managed ? (kind === 'design' ? DESIGN_CREDITS : STYLE_CREDITS) : 0;
+  const spendAs = { managed: access.managed } as AiAccess;
+  if (!(await spendCredits(user.id, spendAs, credits, kind === 'design' ? `Design a post for ${client.name}` : `Style guide for ${client.name}`))) {
+    throw new HttpError(`This needs ${credits} AI credits. Add credits, upgrade, or use your own AI key in Settings.`, 402);
+  }
+
+  const token = randomToken();
+  const { data: run, error } = await db.from('design_runs').insert({
+    user_id: user.id, client_id: client.id, post_id: post?.id || null, kind, token_hash: await sha256(token),
+    credits, managed: access.managed,
+  }).select('id, kind, status, step, created_at').single();
+  if (error) { await refundCredits(user.id, spendAs, credits, 'Design could not start'); throw error; }
+  if (kind === 'style') {
+    await db.from('client_styles').upsert({ client_id: client.id, user_id: user.id, status: 'building', error: null }, { onConflict: 'client_id' });
+  }
+  return json({ run, token });
+}
+
+async function context(run: Record<string, any>) {
+  const db = adminClient();
+  const [{ data: client }, { data: style }, { data: post }, { count }] = await Promise.all([
+    db.from('clients').select('id, name, website, brand, rules').eq('id', run.client_id).single(),
+    db.from('client_styles').select('guide, reference_keys, ai_photos').eq('client_id', run.client_id).maybeSingle(),
+    run.post_id ? db.from('posts').select('*').eq('id', run.post_id).single() : Promise.resolve({ data: null }),
+    run.post_id ? db.from('design_runs').select('id', { count: 'exact', head: true }).eq('post_id', run.post_id).neq('id', run.id) : Promise.resolve({ count: 0 }),
+  ]);
+  if (!client) throw new HttpError('Client not found.', 404);
+  const brand = client.brand || {};
+  return json({
+    run_id: run.id, kind: run.kind, user_id: run.user_id, attempt: count || 0,
+    client: { id: client.id, name: client.name, website: client.website || '', brand_text: brandText(brand), colors: brand.colors || [], logo: brand.logo || null, fonts: brand.fonts || [] },
+    style: { guide: style?.guide || '', reference_keys: style?.reference_keys || [], ai_photos: style?.ai_photos !== false },
+    rules: { caption: client.rules?.caption || {}, avoid: client.rules?.avoid || '' },
+    post: post && {
+      id: post.id, post_type: post.post_type, format: post.format, topic: post.topic, headline: post.headline, caption: post.caption,
+      visual_notes: post.visual_notes, link_url: post.link_url,
+      photos: (post.media || []).filter((m: { mime?: string }) => String(m.mime).startsWith('image/')).map((m: { key: string }) => m.key).slice(0, 2),
+    },
+  });
+}
+
+async function usage(run: Record<string, any>, body: Record<string, any>) {
+  const input = Math.max(0, Math.round(Number(body.input) || 0));
+  const output = Math.max(0, Math.round(Number(body.output) || 0));
+  const images = Math.max(0, Math.round(Number(body.images) || 0));
+  let cost: number | null = null;
+  if (run.managed) {
+    const { data: m } = await adminClient().rpc('managed_ai_access');
+    cost = input * Number(m?.design_input_price_per_mtok || 0) / 1e6 + output * Number(m?.design_output_price_per_mtok || 0) / 1e6
+      + images * Number(m?.image_price_each || 0);
+  }
+  await adminClient().from('ai_usage').insert({
+    user_id: run.user_id, client_id: run.client_id, feature: run.kind === 'design' ? 'design' : 'style_guide',
+    provider: String(body.provider || '').slice(0, 20), model: String(body.model || '').slice(0, 100), managed: run.managed,
+    input_tokens: input, output_tokens: output, images, cost_usd: cost, credits: body.first ? run.credits : 0, ok: body.ok !== false,
+  });
+  return json({ ok: true });
+}
+
+const ownKey = (run: Record<string, any>, key: unknown) => typeof key === 'string' && key.startsWith(`u/${run.user_id}/c/${run.client_id}/`) && key.length < 200;
+
+async function media(run: Record<string, any>, body: Record<string, any>) {
+  if (!ownKey(run, body.key)) throw new HttpError('Bad key.');
+  await adminClient().from('media_objects').upsert({
+    key: body.key, user_id: run.user_id, client_id: run.client_id, mime: String(body.mime || 'image/png').slice(0, 40),
+    bytes: Math.max(0, Math.round(Number(body.bytes) || 0)), name: String(body.name || 'design.png').slice(0, 120),
+  });
+  return json({ ok: true });
+}
+
+async function finish(run: Record<string, any>, body: Record<string, any>) {
+  const db = adminClient();
+  if (!body.ok) {
+    const error = String(body.error || 'Something went wrong.').slice(0, 400);
+    await db.from('design_runs').update({ status: 'failed', error, step: 'Failed' }).eq('id', run.id);
+    if (run.credits) await refundCredits(run.user_id, { managed: run.managed } as AiAccess, run.credits, run.kind === 'design' ? 'Design failed' : 'Style guide failed');
+    if (run.kind === 'style') await db.from('client_styles').update({ status: 'failed', error }).eq('client_id', run.client_id);
+    return json({ ok: true });
+  }
+  if (run.kind === 'style') {
+    const guide = String(body.guide || '').trim().slice(0, 20000);
+    if (!guide) return finish(run, { ok: false, error: 'The AI returned an empty style guide.' });
+    await db.from('client_styles').update({
+      guide, status: 'ready', error: null, built_at: new Date().toISOString(),
+      site_shot_key: ownKey(run, body.site_shot_key) ? body.site_shot_key : null,
+    }).eq('client_id', run.client_id);
+    await db.from('design_runs').update({ status: 'ready', step: 'Done' }).eq('id', run.id);
+    return json({ ok: true });
+  }
+  if (!ownKey(run, body.png_key)) throw new HttpError('Bad design file.');
+  await db.from('design_runs').update({
+    status: 'ready', step: 'Done', html: String(body.html || '').slice(0, 200000), png_key: body.png_key,
+    photo_key: ownKey(run, body.photo_key) ? body.photo_key : null, photo_ai: Boolean(body.photo_ai),
+    score: Number.isFinite(Number(body.score)) ? Math.round(Number(body.score)) : null,
+    issues: Array.isArray(body.issues) ? body.issues.slice(0, 12).map((i: unknown) => String(i).slice(0, 300)) : [],
+    rationale: String(body.rationale || '').slice(0, 400),
+  }).eq('id', run.id);
+  return json({ ok: true });
+}
+
+Deno.serve(async (req) => {
+  const options = handleOptions(req); if (options) return options;
+  if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+  const action = new URL(req.url).pathname.split('/').filter(Boolean).pop();
+  try {
+    if (action === 'start') return await start(req);
+    const body = await req.json().catch(() => ({}));
+    const run = await runFor(req, body);
+    if (action === 'context') return await context(run);
+    if (action === 'access') {
+      const a = await designAccess(run.user_id);
+      return json({ managed: a.managed, design: a.design, image: a.image });
+    }
+    if (action === 'progress') {
+      await adminClient().from('design_runs').update({ step: String(body.step || '').slice(0, 60) }).eq('id', run.id);
+      return json({ ok: true });
+    }
+    if (action === 'usage') return await usage(run, body);
+    if (action === 'media') return await media(run, body);
+    if (action === 'finish') return await finish(run, body);
+    return json({ error: 'Not found' }, 404);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unexpected error';
+    const status = error instanceof HttpError ? error.status : message === 'Unauthorized' ? 401 : 500;
+    return json({ error: message }, status);
+  }
+});

@@ -13,6 +13,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Chips, Field, Select } from '@/components/forms/Fields';
 import MediaSection from './MediaSection';
 import WriteWithAi from './WriteWithAi';
+import DesignSection from './DesignSection';
 import { CAPTION_LIMIT, FORMATS, FORMAT_LABEL, PLATFORM_LABEL, timezoneLabel } from '@/lib/constants';
 import { fromZonedInput, toZonedInput } from '@/lib/calendar';
 import { deleteMedia } from '@/lib/media';
@@ -64,7 +65,8 @@ export default function PostEditor({ clientId, post, rules, open, onClose, onSav
 
   const submit = async (e) => {
     e.preventDefault();
-    const removed = (post.media || []).filter((m) => !f.media.some((x) => x.key === m.key));
+    // AI designs stay in the design history, so taking one off a post doesn't delete the file.
+    const removed = (post.media || []).filter((m) => !m.design && !f.media.some((x) => x.key === m.key));
     const ok = await onSave({ ...f, scheduled_for: fromZonedInput(f.scheduled_for, tz) });
     if (ok) {
       for (const m of removed) deleteMedia(m.key).catch(() => {});
@@ -127,6 +129,7 @@ export default function PostEditor({ clientId, post, rules, open, onClose, onSav
                   </Field>
                 </div>
 
+                {post.id && <DesignSection clientId={clientId} post={post} form={f} onUse={setMedia} />}
                 <Field label="Images or video">
                   <MediaSection clientId={clientId} media={f.media} onChange={setMedia} onUploaded={(m) => uploadedThisSession.current.add(m.key)} />
                 </Field>

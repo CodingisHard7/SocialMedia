@@ -423,3 +423,9 @@ entrypoint = "./functions/paddle-webhook/index.ts"
 enabled = true
 verify_jwt = true
 entrypoint = "./functions/ai/index.ts"
+
+[functions.design]
+enabled = true
+# The Cloudflare design workflow calls this with a one-run token; "start" checks the user's sign-in itself.
+verify_jwt = false
+entrypoint = "./functions/design/index.ts"

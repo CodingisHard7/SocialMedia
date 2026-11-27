@@ -4,6 +4,7 @@ import { normalizeRules } from '@/lib/rules';
 import { normalizeBrand } from '@/lib/brand';
 import { cleanPost } from '@/lib/post';
 import { deleteMedia } from '@/lib/media';
+import { startDesign } from '@/lib/design';
 import { normalizeUrl } from '@/lib/url';
 
 const unwrap = ({ data, error }) => {
@@ -56,11 +57,44 @@ export const backend = {
     saveAiConfig: async ({ provider, model, inputPrice, outputPrice, apiKey }) => unwrap(await db().rpc('admin_save_ai_config', {
       new_provider: provider, new_model: model || null, new_input_price: Number(inputPrice) || 0, new_output_price: Number(outputPrice) || 0, new_key: apiKey || null,
     })),
+    saveDesignConfig: async ({ designModel, designInput, designOutput, imageModel, imagePrice }) => unwrap(await db().rpc('admin_save_design_config', {
+      new_design_model: designModel || null, new_design_input: Number(designInput) || 0, new_design_output: Number(designOutput) || 0,
+      new_image_model: imageModel || null, new_image_price: Number(imagePrice) || 0,
+    })),
     testAi: async () => unwrap(await invokeEdgeFunction(db(), 'ai/test', {})),
     users: async (days = 30) => unwrap(await db().rpc('admin_user_overview', { days })),
     usageByFeature: async (days = 30) => unwrap(await db().rpc('admin_usage_by_feature', { days })),
     adjustCredits: async (userId, amount, note) => unwrap(await db().rpc('admin_adjust_credits', { target_user_id: userId, credit_amount: amount, adjust_note: note || '' })),
     setAccess: async (userId, unlimited, extendTrialDays = 0) => unwrap(await db().rpc('admin_set_access', { target_user_id: userId, unlimited, extend_trial_days: extendTrialDays })),
+  },
+
+  styles: {
+    async get(clientId) {
+      return unwrap(await db().from('client_styles').select('*').eq('client_id', clientId).maybeSingle());
+    },
+    /** Save the guide, example posts or AI photo switch (creates the row the first time). */
+    async save(userId, clientId, patch) {
+      const fields = {};
+      if ('guide' in patch) { fields.guide = String(patch.guide || '').slice(0, 20000); fields.edited_at = new Date().toISOString(); }
+      if ('reference_keys' in patch) fields.reference_keys = patch.reference_keys.slice(0, 8);
+      if ('ai_photos' in patch) fields.ai_photos = Boolean(patch.ai_photos);
+      const existing = unwrap(await db().from('client_styles').select('client_id').eq('client_id', clientId).maybeSingle());
+      return existing
+        ? unwrap(await db().from('client_styles').update(fields).eq('client_id', clientId).select().single())
+        : unwrap(await db().from('client_styles').insert({ client_id: clientId, user_id: userId, ...fields }).select().single());
+    },
+  },
+
+  design: {
+    start: startDesign,
+    async runs(postId) {
+      return unwrap(await db().from('design_runs').select('id, status, step, png_key, score, rationale, error, photo_ai, created_at')
+        .eq('post_id', postId).eq('kind', 'design').order('created_at', { ascending: false }).limit(12));
+    },
+    async latestStyleRun(clientId) {
+      return unwrap(await db().from('design_runs').select('id, status, step, error, created_at')
+        .eq('client_id', clientId).eq('kind', 'style').order('created_at', { ascending: false }).limit(1).maybeSingle());
+    },
   },
 
   storage: {
