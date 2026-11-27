@@ -14,6 +14,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { AgendaView, MonthGrid, PostList } from '@/components/calendar/CalendarViews';
 import { useIsMobile } from '@/hooks/use-mobile';
 import PostEditor from '@/components/calendar/PostEditor';
+import PlanWithAi from '@/components/calendar/PlanWithAi';
 import { fromZonedInput, isMonth, monthLabel, monthOf, monthSlots, shiftMonth, thisMonth } from '@/lib/calendar';
 import { feedBalanceIssues } from '@/lib/post';
 import { VIDEO_FORMATS } from '@/lib/constants';
@@ -44,6 +45,7 @@ export default function ClientCalendar() {
   const posts = useMemo(() => postsQuery.data || [], [postsQuery.data]);
   const slots = useMemo(() => (rules ? monthSlots(month, rules) : []), [month, rules]);
   const takenAt = new Set(posts.filter((p) => p.scheduled_for).map((p) => new Date(p.scheduled_for).toISOString()));
+  const openSlotList = slots.filter((s) => !takenAt.has(s.at) && Date.parse(s.at) > Date.now());
   const openSlots = slots.filter((s) => !takenAt.has(s.at)).length;
   const reels = posts.filter((p) => VIDEO_FORMATS.includes(p.format)).length;
   const flaggedIds = useMemo(() => new Set(rules?.feed_balance ? feedBalanceIssues(posts) : []), [posts, rules?.feed_balance]);
@@ -81,6 +83,8 @@ export default function ClientCalendar() {
   if (clientQuery.isLoading) return <Loader2 className="h-6 w-6 animate-spin text-primary" aria-label="Loading" />;
   if (clientQuery.error) return <p className="text-sm text-destructive" role="alert">{clientQuery.error.message}</p>;
 
+  const saveBriefIfChanged = async () => { if (brief !== (monthQuery.data?.brief || '')) await saveBrief.mutateAsync(); };
+  const planButton = (props) => <PlanWithAi client={client} month={month} openSlots={openSlotList} posts={posts} beforeRun={saveBriefIfChanged} {...props} />;
   const counts = (
     <p className="text-sm text-muted-foreground">
       {posts.length} post{posts.length === 1 ? '' : 's'} · {openSlots} open slot{openSlots === 1 ? '' : 's'}
@@ -148,7 +152,6 @@ export default function ClientCalendar() {
             <label htmlFor="brief" className="sr-only">Brief for {monthLabel(month)}</label>
             {briefField}
             {counts}
-            <p className="text-xs text-muted-foreground">AI planning arrives in Phase 2.</p>
           </div>
         </details>
       ) : (
@@ -160,11 +163,12 @@ export default function ClientCalendar() {
           <div className="flex w-60 flex-col justify-end gap-2">
             {counts}
             {reels > rules.max_reels_per_month && <p className="text-xs text-amber-800">More reels than this client's monthly limit.</p>}
-            <Button onClick={() => addPost(`${month}-01`)}><Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />Add post</Button>
-            <p className="text-xs text-muted-foreground">AI planning arrives in Phase 2.</p>
+            {planButton({})}
+            <Button variant="outline" onClick={() => addPost(`${month}-01`)}><Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />Add post</Button>
           </div>
         </section>
       )}
+      {isMobile && planButton({ className: 'w-full' })}
       {isMobile && reels > rules.max_reels_per_month && <p className="text-sm text-amber-800">More reels than this client's monthly limit.</p>}
 
       {postsQuery.isLoading

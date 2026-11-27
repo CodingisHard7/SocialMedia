@@ -418,3 +418,8 @@ enabled = true
 # Paddle signs its requests; the function verifies the signature itself.
 verify_jwt = false
 entrypoint = "./functions/paddle-webhook/index.ts"
+
+[functions.ai]
+enabled = true
+verify_jwt = true
+entrypoint = "./functions/ai/index.ts"

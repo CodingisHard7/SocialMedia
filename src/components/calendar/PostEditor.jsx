@@ -12,6 +12,7 @@ import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { Chips, Field, Select } from '@/components/forms/Fields';
 import MediaSection from './MediaSection';
+import WriteWithAi from './WriteWithAi';
 import { CAPTION_LIMIT, FORMATS, FORMAT_LABEL, PLATFORM_LABEL, timezoneLabel } from '@/lib/constants';
 import { fromZonedInput, toZonedInput } from '@/lib/calendar';
 import { deleteMedia } from '@/lib/media';
@@ -80,12 +81,13 @@ export default function PostEditor({ clientId, post, rules, open, onClose, onSav
         <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
           <DialogHeader className="border-b px-4 pb-3 pt-[calc(1rem+env(safe-area-inset-top))] text-left sm:px-6 sm:pt-5">
             <DialogTitle className="truncate pr-8">{post.id ? (f.topic || 'Post') : 'New post'}</DialogTitle>
-            <DialogDescription>{post.id && post.version > 1 ? `Version ${post.version}` : 'Fill in what you know. You can come back to it.'}</DialogDescription>
+            <DialogDescription>{post.drafted_by_ai && post.version === 1 ? 'Drafted by AI. Review and edit before sharing.' : post.id && post.version > 1 ? `Version ${post.version}` : 'Fill in what you know. You can come back to it.'}</DialogDescription>
           </DialogHeader>
 
           <div className="min-h-0 flex-1 overflow-y-auto">
             <div className="grid lg:grid-cols-[minmax(0,1fr)_380px]">
               <div className="space-y-5 p-4 sm:p-6 lg:border-r">
+                <WriteWithAi clientId={clientId} form={f} onApply={(patch) => up(patch)} />
                 <Field label="Topic" htmlFor="topic"><Input id="topic" value={f.topic} maxLength={200} onChange={(e) => up({ topic: e.target.value })} /></Field>
                 <Field label="Graphic headline" hint="The short text on the image, if any." htmlFor="headline">
                   <Input id="headline" value={f.headline} maxLength={200} onChange={(e) => up({ headline: e.target.value })} />

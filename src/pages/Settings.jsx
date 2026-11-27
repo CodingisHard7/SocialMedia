@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { toast } from '@/components/ui/use-toast';
+import AiSettings from '@/components/settings/AiSettings';
 
 function Section({ title, description, children }) {
   return (
@@ -100,6 +101,7 @@ export default function Settings() {
       </header>
       <Section title="Profile"><ProfileForm user={user} /></Section>
       <Section title="Your branding" description="Appears next to your client's name on review pages and emails."><BrandingForm user={user} /></Section>
+      <Section title="AI" description="Plans months and writes captions for your clients."><AiSettings /></Section>
       <Section title="Password"><PasswordForm /></Section>
       <Section title="Sign out" description={`Signed in as ${user.email}.`}>
         <Button variant="outline" onClick={async () => { await signOut(); navigate('/login', { replace: true }); }}>

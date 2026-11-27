@@ -41,6 +41,15 @@ export const backend = {
     portal: async () => unwrap(await invokeEdgeFunction(db(), 'billing', { action: 'portal-session' })),
   },
 
+  ai: {
+    settings: async () => unwrap(await invokeEdgeFunction(db(), 'ai/settings', undefined, { method: 'GET' })),
+    saveSettings: async (body) => unwrap(await invokeEdgeFunction(db(), 'ai/settings', body, { method: 'PUT' })),
+    planMonth: async ({ clientId, month, slots, replaceDrafts = false }) =>
+      unwrap(await invokeEdgeFunction(db(), 'ai/plan', { client_id: clientId, month, slots, replace_drafts: replaceDrafts })),
+    writePost: async ({ clientId, post, instruction }) =>
+      unwrap(await invokeEdgeFunction(db(), 'ai/write', { client_id: clientId, post, instruction })),
+  },
+
   storage: {
     status: async () => unwrap(await db().rpc('storage_status')),
   },
