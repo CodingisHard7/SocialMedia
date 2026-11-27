@@ -13,6 +13,8 @@ import Clients from '@/pages/Clients';
 import Plans from '@/pages/Plans';
 import Settings from '@/pages/Settings';
 import NotFound from '@/pages/NotFound';
+import ClientCalendar from '@/pages/ClientCalendar';
+import ClientSettings from '@/pages/ClientSettings';
 
 function FullPageSpinner() {
   return (
@@ -53,6 +55,8 @@ export default function App() {
             </Route>
             <Route element={<RequireAuth />}>
               <Route path="/" element={<Clients />} />
+              <Route path="/clients/:clientId" element={<ClientCalendar />} />
+              <Route path="/clients/:clientId/settings" element={<ClientSettings />} />
               <Route path="/plans" element={<Plans />} />
               <Route path="/settings" element={<Settings />} />
             </Route>

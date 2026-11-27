@@ -112,7 +112,10 @@ export default function Clients() {
                     )}
                   </div>
                 </div>
-                <p className="mt-4 text-xs text-muted-foreground">Calendar and settings arrive in Phase 1.</p>
+                <div className="mt-4 flex gap-2">
+                  <Button asChild size="sm"><Link to={`/clients/${client.id}`}>Open calendar</Link></Button>
+                  <Button asChild size="sm" variant="outline"><Link to={`/clients/${client.id}/settings`}>Settings</Link></Button>
+                </div>
               </li>
             ))}
           </ul>

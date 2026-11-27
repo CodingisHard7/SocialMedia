@@ -1,5 +1,9 @@
 import { requireSupabase } from '@/api/supabaseClient';
 import { invokeEdgeFunction } from '@/api/invokeEdgeFunction';
+import { normalizeRules } from '@/lib/rules';
+import { normalizeBrand } from '@/lib/brand';
+import { cleanPost } from '@/lib/post';
+import { deleteMedia } from '@/lib/media';
 
 const unwrap = ({ data, error }) => {
   if (error) throw error;
@@ -36,6 +40,10 @@ export const backend = {
     portal: async () => unwrap(await invokeEdgeFunction(db(), 'billing', { action: 'portal-session' })),
   },
 
+  storage: {
+    status: async () => unwrap(await db().rpc('storage_status')),
+  },
+
   profile: {
     async get(userId) {
       return unwrap(await db().from('profiles').select('*').eq('id', userId).single());
@@ -64,8 +72,56 @@ export const backend = {
     async create(userId, { name, website = '' }) {
       return unwrap(await db().from('clients').insert({ user_id: userId, name: name.trim(), website: website.trim() }).select().single());
     },
+    async get(id) {
+      const client = unwrap(await db().from('clients').select('*').eq('id', id).single());
+      return { ...client, rules: normalizeRules(client.rules), brand: normalizeBrand(client.brand) };
+    },
+    async updateDetails(id, { name, website, timezone }) {
+      return unwrap(await db().from('clients').update({ name: name.trim(), website: website.trim(), timezone }).eq('id', id).select().single());
+    },
+    async updateRules(id, rules) {
+      const clean = normalizeRules(rules);
+      unwrap(await db().from('clients').update({ rules: clean, rules_saved_at: new Date().toISOString(), timezone: clean.timezone }).eq('id', id).select('id').single());
+      return clean;
+    },
+    async updateBrand(id, brand) {
+      const clean = normalizeBrand(brand);
+      unwrap(await db().from('clients').update({ brand: clean }).eq('id', id).select('id').single());
+      return clean;
+    },
     async archive(id) {
       return unwrap(await db().from('clients').update({ archived_at: new Date().toISOString() }).eq('id', id).select().single());
+    },
+  },
+
+  months: {
+    async get(clientId, month) {
+      return unwrap(await db().from('content_months').select('*').eq('client_id', clientId).eq('month', month).maybeSingle());
+    },
+    async saveBrief(userId, clientId, month, brief) {
+      const existing = await backend.months.get(clientId, month);
+      if (existing) return unwrap(await db().from('content_months').update({ brief }).eq('id', existing.id).select().single());
+      return unwrap(await db().from('content_months').insert({ user_id: userId, client_id: clientId, month, brief }).select().single());
+    },
+  },
+
+  posts: {
+    async list(clientId, month) {
+      return unwrap(await db().from('posts').select('*').eq('client_id', clientId).eq('month', month)
+        .order('scheduled_for', { ascending: true, nullsFirst: false }).order('created_at'));
+    },
+    async create(userId, clientId, month, fields) {
+      return unwrap(await db().from('posts').insert({ ...cleanPost(fields), media: fields.media || [], user_id: userId, client_id: clientId, month }).select().single());
+    },
+    async update(id, fields) {
+      const patch = cleanPost(fields);
+      if ('media' in fields) patch.media = fields.media;
+      if ('month' in fields) patch.month = fields.month;
+      return unwrap(await db().from('posts').update(patch).eq('id', id).select().single());
+    },
+    async remove(post) {
+      unwrap(await db().from('posts').delete().eq('id', post.id));
+      await Promise.allSettled((post.media || []).map((m) => deleteMedia(m.key)));
     },
   },
 };
