@@ -121,7 +121,7 @@ export default function PostEditor({ clientId, post, rules, open, onClose, onSav
                     <Input id="tags" value={f.hashtags} onChange={(e) => up({ hashtags: e.target.value })} />
                   </Field>
                   <Field label="Link" hint={rules.utm.enabled ? 'Tracking tags are added per platform when posting.' : undefined} htmlFor="link">
-                    <Input id="link" type="url" placeholder="https://" value={f.link_url} onChange={(e) => up({ link_url: e.target.value })} />
+                    <Input id="link" inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="joespizza.com/menu" value={f.link_url} onChange={(e) => up({ link_url: e.target.value })} />
                   </Field>
                 </div>
 

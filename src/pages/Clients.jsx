@@ -5,6 +5,7 @@ import { Building2, Globe, Loader2, Plus } from 'lucide-react';
 import { backend } from '@/api/backend';
 import { useAuth } from '@/lib/AuthContext';
 import { useEntitlement } from '@/hooks/useEntitlement';
+import { displayUrl } from '@/lib/url';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -41,7 +42,7 @@ function AddClientDialog({ open, onOpenChange }) {
             </div>
             <div className="space-y-2">
               <Label htmlFor="client-website">Website (optional)</Label>
-              <Input id="client-website" type="url" value={website} onChange={(e) => setWebsite(e.target.value)} placeholder="https://joespizza.com" />
+              <Input id="client-website" inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={website} onChange={(e) => setWebsite(e.target.value)} placeholder="joespizza.com" />
             </div>
             {mutation.error && <p className="text-sm text-destructive" role="alert">{mutation.error.message}</p>}
           </div>
@@ -107,7 +108,7 @@ export default function Clients() {
                     <h2 className="truncate font-medium">{client.name}</h2>
                     {client.website && (
                       <a href={client.website} target="_blank" rel="noreferrer" className="flex items-center gap-1 truncate text-xs text-muted-foreground hover:text-foreground">
-                        <Globe className="h-3 w-3" aria-hidden="true" />{client.website.replace(/^https?:\/\//, '')}
+                        <Globe className="h-3 w-3" aria-hidden="true" />{displayUrl(client.website)}
                       </a>
                     )}
                   </div>

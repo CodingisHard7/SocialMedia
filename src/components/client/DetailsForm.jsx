@@ -30,7 +30,7 @@ export default function DetailsForm({ client }) {
         <FormSection title="Details">
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Business name" htmlFor="cname"><Input id="cname" required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} /></Field>
-            <Field label="Website" htmlFor="cweb"><Input id="cweb" type="url" value={website} placeholder="https://" onChange={(e) => setWebsite(e.target.value)} /></Field>
+            <Field label="Website" htmlFor="cweb"><Input id="cweb" inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={website} placeholder="joespizza.com" onChange={(e) => setWebsite(e.target.value)} /></Field>
           </div>
           {save.error && <p className="text-sm text-destructive" role="alert">{save.error.message}</p>}
           <Button type="submit" disabled={save.isPending || (name === client.name && website === client.website)}>Save details</Button>

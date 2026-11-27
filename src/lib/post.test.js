@@ -5,7 +5,7 @@ const img = { key: 'a', mime: 'image/png' };
 const vid = { key: 'v', mime: 'video/mp4' };
 
 describe('cleanPost', () => {
-  it('rejects a link without http', () => expect(() => cleanPost({ link_url: 'example.com' })).toThrow(/http/));
+  it('adds https to a bare link', () => expect(cleanPost({ link_url: 'example.com/menu' }).link_url).toBe('https://example.com/menu'));
   it('keeps only known platforms', () => expect(cleanPost({ platforms: ['tiktok', 'orkut'] }).platforms).toEqual(['tiktok']));
   it('drops empty caption overrides', () => expect(cleanPost({ caption_overrides: { linkedin: ' Hi ', tiktok: '' } }).caption_overrides).toEqual({ linkedin: 'Hi' }));
   it('normalises hashtags', () => expect(parseHashtags('#a b, ##c a')).toEqual(['#a', '#b', '#c']));

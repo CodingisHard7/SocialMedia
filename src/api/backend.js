@@ -4,6 +4,7 @@ import { normalizeRules } from '@/lib/rules';
 import { normalizeBrand } from '@/lib/brand';
 import { cleanPost } from '@/lib/post';
 import { deleteMedia } from '@/lib/media';
+import { normalizeUrl } from '@/lib/url';
 
 const unwrap = ({ data, error }) => {
   if (error) throw error;
@@ -70,14 +71,14 @@ export const backend = {
       return unwrap(await db().from('clients').select('*').is('archived_at', null).order('name'));
     },
     async create(userId, { name, website = '' }) {
-      return unwrap(await db().from('clients').insert({ user_id: userId, name: name.trim(), website: website.trim() }).select().single());
+      return unwrap(await db().from('clients').insert({ user_id: userId, name: name.trim(), website: normalizeUrl(website) }).select().single());
     },
     async get(id) {
       const client = unwrap(await db().from('clients').select('*').eq('id', id).single());
       return { ...client, rules: normalizeRules(client.rules), brand: normalizeBrand(client.brand) };
     },
     async updateDetails(id, { name, website, timezone }) {
-      return unwrap(await db().from('clients').update({ name: name.trim(), website: website.trim(), timezone }).eq('id', id).select().single());
+      return unwrap(await db().from('clients').update({ name: name.trim(), website: normalizeUrl(website), timezone }).eq('id', id).select().single());
     },
     async updateRules(id, rules) {
       const clean = normalizeRules(rules);

@@ -4,6 +4,7 @@
  */
 import { CAPTION_LIMIT, FORMATS, PLATFORMS, VIDEO_FORMATS } from './constants';
 import { hashtag } from './rules';
+import { normalizeUrl } from './url';
 
 const s = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
@@ -37,9 +38,7 @@ export function cleanPost(input = {}) {
   if ('is_placeholder' in i) out.is_placeholder = Boolean(i.is_placeholder);
   if ('hashtags' in i) out.hashtags = parseHashtags(i.hashtags);
   if ('link_url' in i) {
-    const l = s(i.link_url, 500);
-    if (l && !/^https?:\/\/[^\s]+$/i.test(l)) throw new Error('The link must start with http:// or https://');
-    out.link_url = l;
+    out.link_url = normalizeUrl(s(i.link_url, 500));
   }
   return out;
 }
