@@ -1,0 +1,20 @@
+import { CalendarDays } from 'lucide-react';
+
+export default function AuthShell({ title, description, children, footer }) {
+  return (
+    <main className="flex min-h-[100dvh] items-start justify-center px-4 py-10 sm:items-center">
+      <div className="w-full max-w-sm">
+        <div className="mb-6 flex items-center justify-center gap-2">
+          <CalendarDays className="h-6 w-6 text-primary" aria-hidden="true" />
+          <span className="text-lg font-semibold">SocialMedia</span>
+        </div>
+        <section className="rounded-xl border bg-card p-6 shadow-sm">
+          <h1 className="text-xl font-semibold">{title}</h1>
+          {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
+          <div className="mt-6">{children}</div>
+        </section>
+        {footer && <p className="mt-4 text-center text-sm text-muted-foreground">{footer}</p>}
+      </div>
+    </main>
+  );
+}

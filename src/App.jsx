@@ -1,0 +1,66 @@
+import { QueryClientProvider } from '@tanstack/react-query';
+import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
+import { Loader2 } from 'lucide-react';
+import { Toaster } from '@/components/ui/toaster';
+import { queryClientInstance } from '@/lib/query-client';
+import { AuthProvider, useAuth } from '@/lib/AuthContext';
+import AppLayout from '@/components/layout/AppLayout';
+import Login from '@/pages/Login';
+import SignUp from '@/pages/SignUp';
+import ForgotPassword from '@/pages/ForgotPassword';
+import AuthCallback from '@/pages/AuthCallback';
+import Clients from '@/pages/Clients';
+import Plans from '@/pages/Plans';
+import Settings from '@/pages/Settings';
+import NotFound from '@/pages/NotFound';
+
+function FullPageSpinner() {
+  return (
+    <div className="flex min-h-[100dvh] items-center justify-center" role="status">
+      <Loader2 className="h-6 w-6 animate-spin text-primary" aria-hidden="true" />
+      <span className="sr-only">Loading…</span>
+    </div>
+  );
+}
+
+function RequireAuth() {
+  const { isAuthenticated, isLoading, isConfigured } = useAuth();
+  const location = useLocation();
+  if (!isConfigured) return <p className="p-8 text-sm text-destructive">Supabase is not configured. Add the values from .env.example.</p>;
+  if (isLoading) return <FullPageSpinner />;
+  if (!isAuthenticated) return <Navigate to={`/login?next=${encodeURIComponent(location.pathname)}`} replace />;
+  return <AppLayout><Outlet /></AppLayout>;
+}
+
+function PublicOnly() {
+  const { isAuthenticated, isLoading } = useAuth();
+  if (isLoading) return <FullPageSpinner />;
+  if (isAuthenticated) return <Navigate to="/" replace />;
+  return <Outlet />;
+}
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <QueryClientProvider client={queryClientInstance}>
+        <BrowserRouter>
+          <Routes>
+            <Route path="/auth/callback" element={<AuthCallback />} />
+            <Route element={<PublicOnly />}>
+              <Route path="/login" element={<Login />} />
+              <Route path="/signup" element={<SignUp />} />
+              <Route path="/forgot-password" element={<ForgotPassword />} />
+            </Route>
+            <Route element={<RequireAuth />}>
+              <Route path="/" element={<Clients />} />
+              <Route path="/plans" element={<Plans />} />
+              <Route path="/settings" element={<Settings />} />
+            </Route>
+            <Route path="*" element={<NotFound />} />
+          </Routes>
+        </BrowserRouter>
+        <Toaster />
+      </QueryClientProvider>
+    </AuthProvider>
+  );
+}
