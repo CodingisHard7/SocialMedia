@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Loader2 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Loader2, LogOut } from 'lucide-react';
 import { backend } from '@/api/backend';
 import { useAuth } from '@/lib/AuthContext';
 import { Button } from '@/components/ui/button';
@@ -10,7 +11,7 @@ import { toast } from '@/components/ui/use-toast';
 
 function Section({ title, description, children }) {
   return (
-    <section className="rounded-xl border bg-card p-6">
+    <section className="rounded-xl border bg-card p-4 sm:p-6">
       <h2 className="font-semibold">{title}</h2>
       {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
       <div className="mt-5">{children}</div>
@@ -89,7 +90,8 @@ function PasswordForm() {
 }
 
 export default function Settings() {
-  const { user } = useAuth();
+  const { user, signOut } = useAuth();
+  const navigate = useNavigate();
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <header>
@@ -99,6 +101,11 @@ export default function Settings() {
       <Section title="Profile"><ProfileForm user={user} /></Section>
       <Section title="Your branding" description="Appears next to your client's name on review pages and emails."><BrandingForm user={user} /></Section>
       <Section title="Password"><PasswordForm /></Section>
+      <Section title="Sign out" description={`Signed in as ${user.email}.`}>
+        <Button variant="outline" onClick={async () => { await signOut(); navigate('/login', { replace: true }); }}>
+          <LogOut className="mr-2 h-4 w-4" aria-hidden="true" />Sign out
+        </Button>
+      </Section>
     </div>
   );
 }

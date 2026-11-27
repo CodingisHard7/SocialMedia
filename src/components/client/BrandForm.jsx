@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ImagePlus, Loader2, Plus, X } from 'lucide-react';
 import { backend } from '@/api/backend';
 import { Button } from '@/components/ui/button';
+import { toast } from '@/components/ui/use-toast';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Field, FormSection } from '@/components/forms/Fields';
@@ -22,7 +23,7 @@ export default function BrandForm({ client }) {
   const dirty = JSON.stringify(payload) !== JSON.stringify(client.brand);
   const save = useMutation({
     mutationFn: (next) => backend.clients.updateBrand(client.id, next || payload),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['client', client.id] }),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['client', client.id] }); toast({ title: 'Brand saved' }); },
   });
   const up = (patch) => setB((prev) => ({ ...prev, ...patch }));
 
@@ -82,11 +83,10 @@ export default function BrandForm({ client }) {
         <Field label="Compliance notes" htmlFor="comp"><Textarea id="comp" rows={2} value={b.compliance} placeholder="Anything legal or brand-required, e.g. disclaimers." onChange={(e) => up({ compliance: e.target.value })} /></Field>
       </FormSection>
 
-      <div className="sticky bottom-0 -mx-6 flex items-center justify-end gap-3 border-t bg-card px-6 py-3">
+      {(dirty || save.isPending || save.error) && <div className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] -mx-4 flex items-center justify-end gap-3 border-t bg-card px-4 py-3 sm:-mx-6 sm:px-6 md:bottom-0">
         {save.error && <p className="mr-auto text-sm text-destructive" role="alert">{save.error.message}</p>}
-        {save.isSuccess && !dirty && <span className="text-sm text-muted-foreground" role="status">Saved</span>}
         <Button type="submit" disabled={!dirty || save.isPending}>{save.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}Save brand</Button>
-      </div>
+      </div>}
     </form>
   );
 }

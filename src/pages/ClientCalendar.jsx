@@ -11,7 +11,8 @@ import { backend } from '@/api/backend';
 import { useAuth } from '@/lib/AuthContext';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
-import { MonthGrid, PostList } from '@/components/calendar/CalendarViews';
+import { AgendaView, MonthGrid, PostList } from '@/components/calendar/CalendarViews';
+import { useIsMobile } from '@/hooks/use-mobile';
 import PostEditor from '@/components/calendar/PostEditor';
 import { fromZonedInput, isMonth, monthLabel, monthOf, monthSlots, shiftMonth, thisMonth } from '@/lib/calendar';
 import { feedBalanceIssues } from '@/lib/post';
@@ -29,6 +30,7 @@ export default function ClientCalendar() {
   const [view, setView] = useState(() => { try { return localStorage.getItem(VIEW_KEY) || 'grid'; } catch { return 'grid'; } });
   const [editing, setEditing] = useState(null);
   const [brief, setBrief] = useState('');
+  const isMobile = useIsMobile();
 
   const clientQuery = useQuery({ queryKey: ['client', clientId], queryFn: () => backend.clients.get(clientId) });
   const postsKey = ['posts', clientId, month];
@@ -79,68 +81,108 @@ export default function ClientCalendar() {
   if (clientQuery.isLoading) return <Loader2 className="h-6 w-6 animate-spin text-primary" aria-label="Loading" />;
   if (clientQuery.error) return <p className="text-sm text-destructive" role="alert">{clientQuery.error.message}</p>;
 
+  const counts = (
+    <p className="text-sm text-muted-foreground">
+      {posts.length} post{posts.length === 1 ? '' : 's'} · {openSlots} open slot{openSlots === 1 ? '' : 's'}
+      {rules.max_reels_per_month > 0 && <> · {reels}/{rules.max_reels_per_month} reels</>}
+    </p>
+  );
+  const briefField = (
+    <>
+      <Textarea id="brief" rows={isMobile ? 4 : 2} className="mt-1" value={brief}
+        placeholder="What's happening this month: promos, events, themes, content the client sent…"
+        onChange={(e) => setBrief(e.target.value)}
+        onBlur={() => { if (brief !== (monthQuery.data?.brief || '')) saveBrief.mutate(); }} />
+      {saveBrief.error && <p className="mt-1 text-sm text-destructive" role="alert">{saveBrief.error.message}</p>}
+    </>
+  );
+
   return (
-    <div className="mx-auto max-w-7xl space-y-5">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
+    <div className="mx-auto max-w-7xl space-y-4 md:space-y-5">
+      <header className="flex items-center justify-between gap-3 md:items-end">
+        <div className="min-w-0">
           <Link to="/" className="text-sm text-muted-foreground hover:text-foreground">Clients</Link>
-          <h1 className="text-2xl font-semibold">{client.name}</h1>
+          <h1 className="truncate text-xl font-semibold md:text-2xl">{client.name}</h1>
         </div>
-        <Button asChild variant="outline"><Link to={`/clients/${client.id}/settings`}><Settings2 className="mr-2 h-4 w-4" aria-hidden="true" />Client settings</Link></Button>
+        <Button asChild variant="outline" size={isMobile ? 'icon' : 'default'} className="shrink-0">
+          <Link to={`/clients/${client.id}/settings`} aria-label="Client settings">
+            <Settings2 className="h-4 w-4 md:mr-2" aria-hidden="true" /><span className="hidden md:inline">Client settings</span>
+          </Link>
+        </Button>
       </header>
 
       {!client.rules_saved_at && (
-        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900" role="status">
-          <AlertTriangle className="h-4 w-4" aria-hidden="true" />
-          {client.name} uses the default posting rules (2 posts a week, Monday and Wednesday).
-          <Link className="font-medium underline" to={`/clients/${client.id}/settings`}>Set their rules</Link>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900" role="status">
+          <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span className="flex-1">Using the default posting rules (2 posts a week, Mon and Wed).</span>
+          <Link className="font-medium underline" to={`/clients/${client.id}/settings`}>Set rules</Link>
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="flex items-center gap-1">
+      <div className="flex flex-wrap items-center gap-2 md:gap-3">
+        <div className="flex flex-1 items-center justify-between gap-1 md:flex-none">
           <Button variant="outline" size="icon" aria-label="Previous month" onClick={() => setMonth(shiftMonth(month, -1))}><ChevronLeft className="h-4 w-4" /></Button>
           <h2 className="min-w-[10rem] text-center font-medium" aria-live="polite">{monthLabel(month)}</h2>
           <Button variant="outline" size="icon" aria-label="Next month" onClick={() => setMonth(shiftMonth(month, 1))}><ChevronRight className="h-4 w-4" /></Button>
         </div>
         {month !== thisMonth() && <Button variant="ghost" size="sm" onClick={() => setMonth(thisMonth())}>This month</Button>}
-        <div className="ml-auto flex items-center rounded-md border bg-background p-0.5" role="group" aria-label="View">
-          {[['grid', LayoutGrid, 'Grid'], ['list', List, 'List']].map(([k, Icon, label]) => (
-            <button key={k} type="button" aria-pressed={view === k} onClick={() => setViewSaved(k)}
-              className={cn('inline-flex h-8 items-center gap-1.5 rounded px-2.5 text-sm', view === k ? 'bg-muted font-medium' : 'text-muted-foreground')}>
-              <Icon className="h-3.5 w-3.5" aria-hidden="true" />{label}
-            </button>
-          ))}
-        </div>
+        {!isMobile && (
+          <div className="ml-auto flex items-center rounded-md border bg-background p-0.5" role="group" aria-label="View">
+            {[['grid', LayoutGrid, 'Grid'], ['list', List, 'List']].map(([k, Icon, label]) => (
+              <button key={k} type="button" aria-pressed={view === k} onClick={() => setViewSaved(k)}
+                className={cn('inline-flex h-8 items-center gap-1.5 rounded px-2.5 text-sm', view === k ? 'bg-muted font-medium' : 'text-muted-foreground')}>
+                <Icon className="h-3.5 w-3.5" aria-hidden="true" />{label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
-      <section className="flex flex-col gap-4 rounded-xl border bg-card p-4 md:flex-row" aria-label="Month brief">
-        <div className="flex-1">
-          <label htmlFor="brief" className="text-sm font-medium">Brief for {monthLabel(month)}</label>
-          <Textarea id="brief" rows={2} className="mt-1" value={brief}
-            placeholder="What's happening this month: promos, events, themes, content the client sent…"
-            onChange={(e) => setBrief(e.target.value)}
-            onBlur={() => { if (brief !== (monthQuery.data?.brief || '')) saveBrief.mutate(); }} />
-          {saveBrief.error && <p className="mt-1 text-sm text-destructive" role="alert">{saveBrief.error.message}</p>}
-        </div>
-        <div className="flex flex-col justify-end gap-2 md:w-60">
-          <p className="text-sm text-muted-foreground">
-            {posts.length} post{posts.length === 1 ? '' : 's'} · {openSlots} open slot{openSlots === 1 ? '' : 's'}
-            {rules.max_reels_per_month > 0 && <> · {reels}/{rules.max_reels_per_month} reels</>}
-          </p>
-          {reels > rules.max_reels_per_month && <p className="text-xs text-amber-800">More reels than this client's monthly limit.</p>}
-          <Button onClick={() => addPost(`${month}-01`)}><Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />Add post</Button>
-          <p className="text-xs text-muted-foreground">AI planning arrives in Phase 2.</p>
-        </div>
-      </section>
+      {isMobile ? (
+        <details className="group rounded-xl border bg-card">
+          <summary className="flex min-h-[52px] cursor-pointer list-none items-center justify-between gap-2 px-4 [&::-webkit-details-marker]:hidden">
+            <span className="text-sm font-medium">Month brief{brief ? '' : ' (empty)'}</span>
+            <ChevronRight className="h-4 w-4 text-muted-foreground transition group-open:rotate-90" aria-hidden="true" />
+          </summary>
+          <div className="space-y-2 px-4 pb-4">
+            <label htmlFor="brief" className="sr-only">Brief for {monthLabel(month)}</label>
+            {briefField}
+            {counts}
+            <p className="text-xs text-muted-foreground">AI planning arrives in Phase 2.</p>
+          </div>
+        </details>
+      ) : (
+        <section className="flex gap-4 rounded-xl border bg-card p-4" aria-label="Month brief">
+          <div className="flex-1">
+            <label htmlFor="brief" className="text-sm font-medium">Brief for {monthLabel(month)}</label>
+            {briefField}
+          </div>
+          <div className="flex w-60 flex-col justify-end gap-2">
+            {counts}
+            {reels > rules.max_reels_per_month && <p className="text-xs text-amber-800">More reels than this client's monthly limit.</p>}
+            <Button onClick={() => addPost(`${month}-01`)}><Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />Add post</Button>
+            <p className="text-xs text-muted-foreground">AI planning arrives in Phase 2.</p>
+          </div>
+        </section>
+      )}
+      {isMobile && reels > rules.max_reels_per_month && <p className="text-sm text-amber-800">More reels than this client's monthly limit.</p>}
 
       {postsQuery.isLoading
         ? <div className="flex items-center gap-2 py-16 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />Loading {monthLabel(month)}…</div>
         : postsQuery.error
           ? <p className="text-sm text-destructive" role="alert">{postsQuery.error.message}</p>
-          : view === 'grid'
-            ? <MonthGrid month={month} posts={posts} slots={slots} tz={tz} onOpen={openPost} onAdd={addPost} flaggedIds={flaggedIds} />
-            : <PostList posts={posts} tz={tz} onOpen={openPost} flaggedIds={flaggedIds} />}
+          : isMobile
+            ? <AgendaView month={month} posts={posts} slots={slots} tz={tz} onOpen={openPost} onAdd={addPost} flaggedIds={flaggedIds} />
+            : view === 'grid'
+              ? <MonthGrid month={month} posts={posts} slots={slots} tz={tz} onOpen={openPost} onAdd={addPost} flaggedIds={flaggedIds} />
+              : <PostList posts={posts} tz={tz} onOpen={openPost} flaggedIds={flaggedIds} />}
+
+      {isMobile && (
+        <Button size="icon" aria-label="Add post" onClick={() => addPost(month === thisMonth() ? new Date().toLocaleDateString('en-CA') : `${month}-01`)}
+          className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-4 z-20 h-14 w-14 rounded-full shadow-lg">
+          <Plus className="h-6 w-6" />
+        </Button>
+      )}
 
       <PostEditor
         clientId={clientId} post={editing} rules={rules} open={!!editing} onClose={() => setEditing(null)}

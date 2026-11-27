@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Building2, Globe, Loader2, Plus } from 'lucide-react';
+import { Building2, Loader2, Plus, Settings2 } from 'lucide-react';
 import { backend } from '@/api/backend';
 import { useAuth } from '@/lib/AuthContext';
 import { useEntitlement } from '@/hooks/useEntitlement';
@@ -65,7 +65,7 @@ export default function Clients() {
 
   return (
     <div className="mx-auto max-w-5xl">
-      <header className="flex flex-wrap items-end justify-between gap-4">
+      <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold">Clients</h1>
           {entitlement && (
@@ -99,24 +99,20 @@ export default function Clients() {
         {clients?.length > 0 && (
           <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {clients.map((client) => (
-              <li key={client.id} className="rounded-xl border bg-card p-5 shadow-sm">
-                <div className="flex items-center gap-3">
-                  <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-accent font-semibold text-accent-foreground" aria-hidden="true">
+              <li key={client.id} className="relative">
+                <Link to={`/clients/${client.id}`} className="flex min-h-[76px] items-center gap-3 rounded-xl border bg-card p-4 pr-16 shadow-sm transition hover:border-primary/50 active:bg-muted">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-accent font-semibold text-accent-foreground" aria-hidden="true">
                     {client.name.trim().charAt(0).toUpperCase()}
                   </span>
-                  <div className="min-w-0">
-                    <h2 className="truncate font-medium">{client.name}</h2>
-                    {client.website && (
-                      <a href={client.website} target="_blank" rel="noreferrer" className="flex items-center gap-1 truncate text-xs text-muted-foreground hover:text-foreground">
-                        <Globe className="h-3 w-3" aria-hidden="true" />{displayUrl(client.website)}
-                      </a>
-                    )}
-                  </div>
-                </div>
-                <div className="mt-4 flex gap-2">
-                  <Button asChild size="sm"><Link to={`/clients/${client.id}`}>Open calendar</Link></Button>
-                  <Button asChild size="sm" variant="outline"><Link to={`/clients/${client.id}/settings`}>Settings</Link></Button>
-                </div>
+                  <span className="min-w-0">
+                    <span className="block truncate font-medium">{client.name}</span>
+                    {client.website && <span className="block truncate text-xs text-muted-foreground">{displayUrl(client.website)}</span>}
+                  </span>
+                </Link>
+                <Link to={`/clients/${client.id}/settings`} aria-label={`${client.name} settings`}
+                  className="absolute right-3 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground">
+                  <Settings2 className="h-5 w-5" aria-hidden="true" />
+                </Link>
               </li>
             ))}
           </ul>

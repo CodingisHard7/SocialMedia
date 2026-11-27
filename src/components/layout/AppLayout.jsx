@@ -1,53 +1,76 @@
-import { NavLink, useNavigate } from 'react-router-dom';
+/**
+ * App shell. Mobile first: a slim top bar and a bottom tab bar on phones;
+ * a sidebar from tablet width up. Safe areas keep content clear of the notch and home bar.
+ */
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { CalendarDays, CreditCard, LogOut, Settings as SettingsIcon, Users } from 'lucide-react';
 import { useAuth } from '@/lib/AuthContext';
 import { useEntitlement } from '@/hooks/useEntitlement';
 import { trialDaysLeft } from '@/lib/plans';
+import { APP_NAME } from '@/lib/app';
 import { cn } from '@/lib/utils';
 
 const nav = [
-  { to: '/', label: 'Clients', icon: Users, end: true },
-  { to: '/plans', label: 'Plan & billing', icon: CreditCard },
+  { to: '/', label: 'Clients', icon: Users, end: false, match: (p) => p === '/' || p.startsWith('/clients') },
+  { to: '/plans', label: 'Plan', longLabel: 'Plan & billing', icon: CreditCard },
   { to: '/settings', label: 'Settings', icon: SettingsIcon },
 ];
+
+function planLine(data) {
+  if (!data) return '';
+  if (data.admin_unlimited) return 'Admin · unlimited';
+  if (data.plan_id === 'trial') {
+    const days = trialDaysLeft(data.trial_ends_at);
+    return days > 0 ? `${days} day${days === 1 ? '' : 's'} left in trial` : 'Trial ended';
+  }
+  return `${data.active_clients} of ${data.max_clients} clients`;
+}
 
 function PlanBadge() {
   const { data } = useEntitlement();
   if (!data) return null;
-  const days = data.plan_id === 'trial' ? trialDaysLeft(data.trial_ends_at) : null;
   return (
     <NavLink to="/plans" className="block rounded-lg border bg-muted/50 px-3 py-2 text-xs hover:bg-muted">
-      <span className="font-medium text-foreground">{data.plan_name}</span>
-      <span className="block text-muted-foreground">
-        {days !== null ? (days > 0 ? `${days} day${days === 1 ? '' : 's'} left` : 'Trial ended') : `${data.active_clients} of ${data.max_clients} clients`}
-      </span>
+      <span className="font-medium text-foreground">{data.admin_unlimited ? 'Admin' : data.plan_name}</span>
+      <span className="block text-muted-foreground">{planLine(data)}</span>
     </NavLink>
   );
 }
 
+const isActive = (item, pathname) => (item.match ? item.match(pathname) : pathname.startsWith(item.to));
+
 export default function AppLayout({ children }) {
   const { user, signOut } = useAuth();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const handleSignOut = async () => { await signOut(); navigate('/login', { replace: true }); };
 
   return (
     <div className="min-h-[100dvh] md:flex">
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded focus:bg-card focus:px-3 focus:py-2">Skip to content</a>
-      <aside className="border-b bg-sidebar md:sticky md:top-0 md:flex md:h-[100dvh] md:w-60 md:flex-col md:border-b-0 md:border-r">
+
+      {/* Phone: top bar */}
+      <header className="sticky top-0 z-30 flex items-center gap-2 border-b bg-background/95 px-4 pb-2 pt-[calc(0.5rem+env(safe-area-inset-top))] backdrop-blur md:hidden">
+        <CalendarDays className="h-5 w-5 text-primary" aria-hidden="true" />
+        <span className="font-semibold">{APP_NAME}</span>
+      </header>
+
+      {/* Tablet and up: sidebar */}
+      <aside className="hidden border-r bg-sidebar md:sticky md:top-0 md:flex md:h-[100dvh] md:w-60 md:flex-col">
         <div className="flex items-center gap-2 px-5 py-4">
           <CalendarDays className="h-5 w-5 text-primary" aria-hidden="true" />
-          <span className="font-semibold">SocialMedia</span>
+          <span className="font-semibold">{APP_NAME}</span>
         </div>
-        <nav aria-label="Main" className="flex gap-1 overflow-x-auto px-3 pb-3 md:flex-col md:pb-0">
-          {nav.map(({ to, label, icon: Icon, end }) => (
-            <NavLink key={to} to={to} end={end}
-              className={({ isActive }) => cn('flex items-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-sm',
-                isActive ? 'bg-sidebar-accent font-medium text-sidebar-accent-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground')}>
-              <Icon className="h-4 w-4" aria-hidden="true" />{label}
+        <nav aria-label="Main" className="flex flex-col gap-1 px-3">
+          {nav.map((item) => (
+            <NavLink key={item.to} to={item.to}
+              className={() => cn('flex items-center gap-2 rounded-lg px-3 py-2 text-sm',
+                isActive(item, pathname) ? 'bg-sidebar-accent font-medium text-sidebar-accent-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground')}>
+              <item.icon className="h-4 w-4" aria-hidden="true" />{item.longLabel || item.label}
             </NavLink>
           ))}
         </nav>
-        <div className="hidden space-y-3 px-3 pb-4 md:mt-auto md:block">
+        <div className="mt-auto space-y-3 px-3 pb-4">
           <PlanBadge />
           <div className="px-1 text-xs text-muted-foreground">
             <p className="truncate" title={user?.email}>{user?.email}</p>
@@ -57,12 +80,23 @@ export default function AppLayout({ children }) {
           </div>
         </div>
       </aside>
-      <main id="main" className="flex-1 px-4 py-6 md:px-10 md:py-10">
+
+      <main id="main" className="min-w-0 flex-1 px-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] pt-4 md:px-10 md:pb-10 md:pt-10">
         {children}
-        <button type="button" onClick={handleSignOut} className="mt-10 inline-flex items-center gap-1 text-sm text-muted-foreground md:hidden">
-          <LogOut className="h-4 w-4" aria-hidden="true" />Sign out
-        </button>
       </main>
+
+      {/* Phone: bottom tab bar */}
+      <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-3 border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
+        {nav.map((item) => {
+          const active = isActive(item, pathname);
+          return (
+            <NavLink key={item.to} to={item.to} aria-current={active ? 'page' : undefined}
+              className={cn('flex min-h-[56px] flex-col items-center justify-center gap-0.5 text-[11px]', active ? 'font-medium text-primary' : 'text-muted-foreground')}>
+              <item.icon className="h-5 w-5" aria-hidden="true" />{item.label}
+            </NavLink>
+          );
+        })}
+      </nav>
     </div>
   );
 }

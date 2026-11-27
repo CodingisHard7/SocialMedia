@@ -140,3 +140,78 @@ export function PostList({ posts, tz, onOpen, flaggedIds }) {
     </div>
   );
 }
+
+/**
+ * Phone view: the month as a list of days, each with its posts and open slots.
+ * Big tap targets; day headers stick under the top bar while scrolling.
+ */
+export function AgendaView({ month, posts, slots, tz, onOpen, onAdd, flaggedIds }) {
+  const days = useMemo(() => {
+    const map = new Map();
+    const add = (date) => { if (!map.has(date)) map.set(date, { posts: [], slots: [] }); return map.get(date); };
+    for (const p of posts) if (p.scheduled_for) add(zonedDate(p.scheduled_for, tz)).posts.push(p);
+    const taken = new Set(posts.filter((p) => p.scheduled_for).map((p) => new Date(p.scheduled_for).toISOString()));
+    for (const s of slots) if (!taken.has(s.at)) add(s.date).slots.push(s);
+    return [...map.entries()].filter(([d]) => d.startsWith(month)).sort(([a], [b]) => a.localeCompare(b));
+  }, [month, posts, slots, tz]);
+  const undated = posts.filter((p) => !p.scheduled_for);
+  const today = new Date().toLocaleDateString('en-CA');
+
+  if (!days.length && !undated.length) {
+    return <p className="rounded-xl border border-dashed bg-card px-6 py-12 text-center text-sm text-muted-foreground">No posts or open slots this month. Tap + to add a post.</p>;
+  }
+
+  const dayLabel = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' });
+
+  return (
+    <div className="space-y-4 pb-20 md:pb-0">
+      {days.map(([date, { posts: dayPosts, slots: daySlots }]) => (
+        <section key={date} aria-labelledby={`day-${date}`}>
+          <h3 id={`day-${date}`} className="sticky top-[calc(2.75rem+env(safe-area-inset-top))] z-10 -mx-4 bg-background/95 px-4 py-1.5 text-sm font-semibold backdrop-blur md:top-0">
+            {dayLabel(date)}{date === today && <span className="ml-2 rounded-full bg-primary px-2 py-0.5 text-[10px] font-medium text-primary-foreground">Today</span>}
+          </h3>
+          <ul className="mt-1 space-y-2">
+            {dayPosts.map((p) => (
+              <li key={p.id}><AgendaPost post={p} tz={tz} onOpen={onOpen} flagged={flaggedIds.has(p.id)} /></li>
+            ))}
+            {daySlots.map((s) => (
+              <li key={s.at}>
+                <button type="button" onClick={() => onAdd(date, s.at)}
+                  className="flex min-h-[56px] w-full items-center gap-3 rounded-xl border border-dashed px-4 text-left text-sm text-muted-foreground active:bg-muted">
+                  <Plus className="h-4 w-4" aria-hidden="true" />Open slot · {zonedTimeLabel(s.at, tz)}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+      {undated.length > 0 && (
+        <section aria-labelledby="day-undated">
+          <h3 id="day-undated" className="py-1.5 text-sm font-semibold">No date yet</h3>
+          <ul className="mt-1 space-y-2">{undated.map((p) => <li key={p.id}><AgendaPost post={p} tz={tz} onOpen={onOpen} flagged={false} /></li>)}</ul>
+        </section>
+      )}
+    </div>
+  );
+}
+
+function AgendaPost({ post, tz, onOpen, flagged }) {
+  return (
+    <button type="button" onClick={() => onOpen(post)}
+      className={cn('flex w-full items-start gap-3 rounded-xl border bg-card p-3 text-left shadow-sm active:bg-muted', post.is_placeholder && 'border-dashed')}>
+      {post.media?.length
+        ? <Thumb post={post} className="h-16 w-16 shrink-0" />
+        : <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded bg-muted"><ImageOff className="h-5 w-5 text-muted-foreground" aria-hidden="true" /></span>}
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+          <span>{post.scheduled_for ? zonedTimeLabel(post.scheduled_for, tz) : 'No time'}</span>
+          <span className="font-medium">{post.platforms.map((p) => PLATFORM_SHORT[p]).join(' · ')}</span>
+        </span>
+        <span className="mt-0.5 line-clamp-2 block font-medium leading-snug">
+          {post.is_placeholder ? (post.topic || 'Placeholder') : (post.topic || post.headline || 'Untitled')}
+        </span>
+        <Flags post={post} flagged={flagged} />
+      </span>
+    </button>
+  );
+}

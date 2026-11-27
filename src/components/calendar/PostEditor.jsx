@@ -76,16 +76,16 @@ export default function PostEditor({ clientId, post, rules, open, onClose, onSav
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && close()}>
-      <DialogContent className="flex h-[92dvh] w-[96vw] max-w-6xl flex-col gap-0 overflow-hidden p-0">
+      <DialogContent onOpenAutoFocus={(e) => e.preventDefault()} className="flex h-[100dvh] max-h-[100dvh] w-full max-w-none flex-col gap-0 overflow-hidden rounded-none border-0 p-0 sm:h-[92dvh] sm:max-h-[92dvh] sm:w-[96vw] sm:max-w-6xl sm:rounded-lg sm:border">
         <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
-          <DialogHeader className="border-b px-6 pb-3 pt-5">
+          <DialogHeader className="border-b px-4 pb-3 pt-[calc(1rem+env(safe-area-inset-top))] text-left sm:px-6 sm:pt-5">
             <DialogTitle className="truncate pr-8">{post.id ? (f.topic || 'Post') : 'New post'}</DialogTitle>
             <DialogDescription>{post.id && post.version > 1 ? `Version ${post.version}` : 'Fill in what you know. You can come back to it.'}</DialogDescription>
           </DialogHeader>
 
           <div className="min-h-0 flex-1 overflow-y-auto">
             <div className="grid lg:grid-cols-[minmax(0,1fr)_380px]">
-              <div className="space-y-5 p-6 lg:border-r">
+              <div className="space-y-5 p-4 sm:p-6 lg:border-r">
                 <Field label="Topic" htmlFor="topic"><Input id="topic" value={f.topic} maxLength={200} onChange={(e) => up({ topic: e.target.value })} /></Field>
                 <Field label="Graphic headline" hint="The short text on the image, if any." htmlFor="headline">
                   <Input id="headline" value={f.headline} maxLength={200} onChange={(e) => up({ headline: e.target.value })} />
@@ -137,7 +137,7 @@ export default function PostEditor({ clientId, post, rules, open, onClose, onSav
                 </Field>
               </div>
 
-              <div className="space-y-5 bg-muted/30 p-6">
+              <div className="order-first space-y-5 border-b bg-muted/30 p-4 sm:p-6 lg:order-none lg:border-b-0">
                 <Field label="Date and time" hint={`${timezoneLabel(tz)} time`} htmlFor="when">
                   <Input id="when" type="datetime-local" value={f.scheduled_for} onChange={(e) => up({ scheduled_for: e.target.value })} />
                 </Field>
@@ -170,15 +170,16 @@ export default function PostEditor({ clientId, post, rules, open, onClose, onSav
             </div>
           </div>
 
-          <div className="flex items-center justify-between gap-2 border-t bg-background px-6 py-3">
+          {error && <p className="border-t bg-destructive/10 px-4 py-2 text-sm text-destructive sm:hidden" role="alert">{error}</p>}
+          <div className="flex items-center justify-between gap-2 border-t bg-background px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 sm:px-6 sm:pb-3">
             {post.id ? (
               <Button type="button" variant="ghost" className="text-destructive" disabled={deleting}
                 onClick={() => { if (window.confirm('Delete this post and its files? This can\'t be undone.')) onDelete(post); }}>
-                {deleting ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" aria-hidden="true" /> : <Trash2 className="mr-1.5 h-4 w-4" aria-hidden="true" />}Delete
+                {deleting ? <Loader2 className="h-4 w-4 animate-spin sm:mr-1.5" aria-hidden="true" /> : <Trash2 className="h-4 w-4 sm:mr-1.5" aria-hidden="true" />}<span className="sr-only sm:not-sr-only">Delete</span>
               </Button>
             ) : <span />}
             <div className="flex items-center gap-2">
-              {error && <span className="mr-2 text-sm text-destructive" role="alert">{error}</span>}
+              {error && <span className="mr-2 hidden text-sm text-destructive sm:inline" role="alert">{error}</span>}
               <Button type="button" variant="outline" onClick={close}>Cancel</Button>
               <Button type="submit" disabled={saving}>{saving && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" aria-hidden="true" />}Save</Button>
             </div>

@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Loader2, Plus, X } from 'lucide-react';
 import { backend } from '@/api/backend';
 import { Button } from '@/components/ui/button';
+import { toast } from '@/components/ui/use-toast';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
@@ -31,7 +32,7 @@ export default function RulesForm({ client }) {
 
   const save = useMutation({
     mutationFn: () => backend.clients.updateRules(client.id, payload),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['client', client.id] }),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['client', client.id] }); toast({ title: 'Rules saved' }); },
   });
 
   const up = (patch) => setR((prev) => ({ ...prev, ...patch }));
@@ -101,7 +102,7 @@ export default function RulesForm({ client }) {
         </Field>
         <Field label="Recurring dates and campaigns">
           <Rows rows={r.recurring} onChange={(recurring) => up({ recurring })} addLabel="Add date"
-            fields={[{ key: 'label', placeholder: 'What, e.g. Monthly special' }, { key: 'when', placeholder: 'When, e.g. 1st Monday', width: 'w-56' }]} />
+            fields={[{ key: 'label', placeholder: 'What, e.g. Monthly special' }, { key: 'when', placeholder: 'When, e.g. 1st Monday', width: 'w-full sm:w-56' }]} />
         </Field>
         <Field label="Topics and claims to avoid" htmlFor="avoid">
           <Textarea id="avoid" rows={3} value={r.avoid} placeholder="Pricing, competitors, medical claims…" onChange={(e) => up({ avoid: e.target.value })} />
@@ -155,12 +156,11 @@ export default function RulesForm({ client }) {
         <Textarea rows={3} aria-label="Notes" value={r.notes} placeholder="Anything else to keep in mind when planning this client's posts." onChange={(e) => up({ notes: e.target.value })} />
       </FormSection>
 
-      <div className="sticky bottom-0 -mx-6 flex items-center justify-end gap-3 border-t bg-card px-6 py-3">
+      {(dirty || save.isPending || save.error) && <div className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] -mx-4 flex items-center justify-end gap-3 border-t bg-card px-4 py-3 sm:-mx-6 sm:px-6 md:bottom-0">
         {save.error && <p className="mr-auto text-sm text-destructive" role="alert">{save.error.message}</p>}
-        {save.isSuccess && !dirty && <span className="text-sm text-muted-foreground" role="status">Saved</span>}
         {dirty && <Button type="button" variant="ghost" onClick={() => setR(client.rules)}>Discard</Button>}
         <Button type="submit" disabled={!dirty || save.isPending}>{save.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}Save rules</Button>
-      </div>
+      </div>}
     </form>
   );
 }

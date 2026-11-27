@@ -32,7 +32,7 @@ export function Chips({ options, value, onChange, label }) {
     <div className="flex flex-wrap gap-1.5" role="group" aria-label={label}>
       {options.map(([k, text]) => (
         <button key={k} type="button" aria-pressed={value.includes(k)} onClick={() => toggle(k)}
-          className={cn('h-8 rounded-md border px-3 text-sm transition-colors',
+          className={cn('min-h-[40px] rounded-md border px-3 text-sm transition-colors md:min-h-8',
             value.includes(k) ? 'border-primary bg-primary text-primary-foreground' : 'bg-background hover:bg-muted')}>
           {text}
         </button>
@@ -47,10 +47,10 @@ export function Rows({ rows, onChange, fields, addLabel }) {
   return (
     <div className="space-y-2">
       {rows.map((r, i) => (
-        <div key={i} className="flex items-center gap-2">
+        <div key={i} className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
           {fields.map((f) => (
             <Input key={f.key} type={f.type || 'text'} placeholder={f.placeholder} aria-label={f.placeholder} value={r[f.key] ?? ''}
-              onChange={(e) => set(i, f.key, e.target.value)} className={cn('h-9', f.width || 'flex-1')} />
+              onChange={(e) => set(i, f.key, e.target.value)} className={cn('h-9 min-w-0', f.width || 'flex-1')} />
           ))}
           <Button type="button" size="icon" variant="ghost" className="h-9 w-9 shrink-0" aria-label="Remove" onClick={() => onChange(rows.filter((_, j) => j !== i))}>
             <X className="h-4 w-4" />
