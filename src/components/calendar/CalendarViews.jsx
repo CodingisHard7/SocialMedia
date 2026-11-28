@@ -1,9 +1,10 @@
 import { useMemo } from 'react';
-import { AlertTriangle, ImageOff, Loader2, Plus, Sparkles } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Clock, ImageOff, Loader2, MessageCircle, Plus, Sparkles } from 'lucide-react';
 import { FORMAT_LABEL, PLATFORM_SHORT, VIDEO_FORMATS } from '@/lib/constants';
 import { monthWeeks, zonedDate, zonedLongLabel, zonedTimeLabel } from '@/lib/calendar';
 import { isVideo, mediaUrl } from '@/lib/media';
 import { cn } from '@/lib/utils';
+import { reviewState } from '@/lib/reviewStatus';
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -20,10 +21,24 @@ function Thumb({ post, className }) {
   );
 }
 
+/** Where the post stands with the client, and any comments not read yet. */
+function ReviewFlag({ post }) {
+  const r = reviewState(post);
+  const unseen = post.review_unseen || 0;
+  return (
+    <>
+      {r.key === 'waiting' && <span className="inline-flex items-center gap-0.5 rounded bg-sky-50 px-1.5 py-px text-[10px] font-medium text-sky-800"><Clock className="h-2.5 w-2.5" aria-hidden="true" />With client</span>}
+      {r.key === 'approved' && <span className={cn('inline-flex items-center gap-0.5 rounded px-1.5 py-px text-[10px] font-medium', r.edited ? 'bg-amber-50 text-amber-800' : 'bg-emerald-50 text-emerald-800')}><CheckCircle2 className="h-2.5 w-2.5" aria-hidden="true" />{r.label}</span>}
+      {unseen > 0 && <span className="inline-flex items-center gap-0.5 rounded bg-primary px-1.5 py-px text-[10px] font-medium text-primary-foreground"><MessageCircle className="h-2.5 w-2.5" aria-hidden="true" />{unseen} new</span>}
+    </>
+  );
+}
+
 function Flags({ post, flagged }) {
   return (
     <div className="mt-1 flex flex-wrap items-center gap-1">
       {post.post_type && <span className="text-[10px] text-muted-foreground">{post.post_type}</span>}
+      <ReviewFlag post={post} />
       {post.design_state === 'running' && <span className="inline-flex items-center gap-0.5 rounded bg-primary/10 px-1.5 py-px text-[10px] font-medium text-primary"><Loader2 className="h-2.5 w-2.5 animate-spin" aria-hidden="true" />Designing…</span>}
       {post.design_state === 'ready' && <span className="inline-flex items-center gap-0.5 rounded bg-emerald-50 px-1.5 py-px text-[10px] font-medium text-emerald-800"><Sparkles className="h-2.5 w-2.5" aria-hidden="true" />Design ready</span>}
       {post.drafted_by_ai && post.version === 1 && <span className="inline-flex items-center gap-0.5 rounded bg-accent px-1.5 py-px text-[10px] text-accent-foreground"><Sparkles className="h-2.5 w-2.5" aria-hidden="true" />AI draft</span>}

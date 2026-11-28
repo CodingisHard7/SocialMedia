@@ -1,6 +1,7 @@
 // Cloudflare Worker: serves the app, and stores post media in R2.
 //   GET    /media/<key>          a stored file (public, unguessable key)
-//   POST   /api/media?client=<id> upload one file (raw body), signed-in users only
+//   POST   /api/media?client=<id> upload one file (raw body), signed-in users only (?scope=account: the user's logo)
+//   POST   /api/review/upload?token=&post=  a file a client attaches on their review link (no login)
 //   DELETE /api/media?key=<key>   delete one of your own files
 //   POST   /api/design            start an AI design or style guide run (see design/flow.js)
 import { checkUpload, cleanFileName, isMediaKey, isUuid, mediaKey } from './media.js';
@@ -42,15 +43,20 @@ async function rest(env, user, path, init = {}) {
 }
 
 async function upload(request, env, user) {
-  const clientId = new URL(request.url).searchParams.get('client');
+  // scope=account: the user's own files (their business logo), kept under their own id.
+  const account = new URL(request.url).searchParams.get('scope') === 'account';
+  const clientId = account ? user.id : new URL(request.url).searchParams.get('client');
   if (!isUuid(clientId)) return json({ error: 'Missing client.' }, 400);
   const bytes = Number(request.headers.get('Content-Length'));
   let checked;
   try { checked = checkUpload(request.headers.get('Content-Type'), bytes); }
   catch (error) { return json({ error: error.message }, 400); }
 
-  const clients = await rest(env, user, `clients?select=id&id=eq.${clientId}`);
-  if (!clients?.length) return json({ error: 'Client not found.' }, 404);
+  if (account && !checked.type.startsWith('image/')) return json({ error: 'Use a PNG, JPG or WebP image.' }, 400);
+  if (!account) {
+    const clients = await rest(env, user, `clients?select=id&id=eq.${clientId}`);
+    if (!clients?.length) return json({ error: 'Client not found.' }, 404);
+  }
 
   const storage = await rest(env, user, 'rpc/storage_status', { method: 'POST', body: '{}' });
   if (storage && storage.used_bytes + bytes > storage.limit_bytes) {
@@ -63,13 +69,34 @@ async function upload(request, env, user) {
   try {
     await rest(env, user, 'media_objects', {
       method: 'POST', headers: { Prefer: 'return=minimal' },
-      body: JSON.stringify({ key, user_id: user.id, client_id: clientId, mime: checked.type, bytes, name }),
+      body: JSON.stringify({ key, user_id: user.id, client_id: account ? null : clientId, mime: checked.type, bytes, name }),
     });
   } catch (error) {
     await env.MEDIA.delete(key);
     return json({ error: error.message }, 403);
   }
   return json({ key, mime: checked.type, name, size: bytes });
+}
+
+/**
+ * A photo or video a client attaches on their review link. No login: the link's token is checked by
+ * the "review" function, which hands back a storage key for this client.
+ */
+async function reviewUpload(request, env) {
+  const url = new URL(request.url);
+  const bytes = Number(request.headers.get('Content-Length'));
+  const mime = String(request.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
+  const name = cleanFileName(decodeURIComponent(request.headers.get('X-File-Name') || ''));
+  const res = await fetch(`${env.SUPABASE_URL}/functions/v1/review/upload`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', apikey: env.SUPABASE_PUBLISHABLE_KEY },
+    body: JSON.stringify({ token: url.searchParams.get('token'), post_id: url.searchParams.get('post'), mime, bytes, name }),
+  });
+  const target = await res.json().catch(() => ({}));
+  if (!res.ok) return json({ error: target.error || 'Could not upload the file.' }, res.status);
+  if (!isMediaKey(target.key)) return json({ error: 'Could not upload the file.' }, 500);
+  await env.MEDIA.put(target.key, request.body, { httpMetadata: { contentType: mime, cacheControl: 'public, max-age=31536000, immutable' } });
+  return json({ key: target.key, mime, name });
 }
 
 async function remove(request, env, user) {
@@ -131,6 +158,11 @@ export default {
         if (request.method === 'POST') return await upload(request, env, user);
         if (request.method === 'DELETE') return await remove(request, env, user);
         return json({ error: 'Method not allowed' }, 405);
+      }
+      if (url.pathname === '/api/review/upload') {
+        if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+        if (!env.MEDIA) return json({ error: 'Media storage is not set up yet.' }, 503);
+        return await reviewUpload(request, env);
       }
       if (url.pathname === '/api/design') {
         if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);

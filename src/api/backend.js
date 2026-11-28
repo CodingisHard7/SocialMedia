@@ -5,6 +5,7 @@ import { normalizeBrand } from '@/lib/brand';
 import { cleanPost } from '@/lib/post';
 import { deleteMedia } from '@/lib/media';
 import { startDesign } from '@/lib/design';
+import { newReviewToken } from '@/lib/reviewStatus';
 import { normalizeUrl } from '@/lib/url';
 
 const unwrap = ({ data, error }) => {
@@ -141,9 +142,9 @@ export const backend = {
       return unwrap(await db().from('account_settings').select('*').eq('user_id', userId).single());
     },
     async update(userId, patch) {
-      const { business_name, logo_url, brand_color, reply_to_email, timezone } = patch;
+      const { business_name, logo_url, brand_color, reply_to_email, timezone, notify_email } = patch;
       return unwrap(await db().from('account_settings')
-        .update({ business_name, logo_url, brand_color, reply_to_email, timezone })
+        .update({ business_name, logo_url, brand_color, reply_to_email, timezone, notify_email: notify_email !== false })
         .eq('user_id', userId).select().single());
     },
   },
@@ -188,7 +189,35 @@ export const backend = {
     },
   },
 
+  /** The client review link: the link itself, which posts are on it, and the chat on each post. */
+  review: {
+    async link(clientId) {
+      return unwrap(await db().from('review_links').select('*').eq('client_id', clientId).maybeSingle());
+    },
+    async createLink(userId, clientId) {
+      return unwrap(await db().from('review_links').insert({ user_id: userId, client_id: clientId, token: newReviewToken() }).select().single());
+    },
+    async setEnabled(clientId, enabled) {
+      return unwrap(await db().from('review_links').update({ enabled }).eq('client_id', clientId).select().single());
+    },
+    /** A new address; the old link stops working. */
+    async newLink(clientId) {
+      return unwrap(await db().from('review_links').update({ token: newReviewToken(), enabled: true }).eq('client_id', clientId).select().single());
+    },
+    share: async (postIds, share = true) => unwrap(await db().rpc('share_posts', { post_ids: postIds, share })),
+    reopen: async (postId) => unwrap(await db().rpc('reopen_post', { target_post_id: postId })),
+    markSeen: async (postId) => unwrap(await db().rpc('mark_review_seen', { target_post_id: postId })),
+    async messages(postId) {
+      return unwrap(await db().from('review_messages').select('*').eq('post_id', postId).order('created_at', { ascending: true }));
+    },
+    async send({ userId, clientId, postId, name, message }) {
+      return unwrap(await db().from('review_messages').insert({ user_id: userId, client_id: clientId, post_id: postId, author: 'team', kind: 'message', name, message }).select().single());
+    },
+  },
   posts: {
+    async get(id) {
+      return unwrap(await db().from('posts').select('*').eq('id', id).maybeSingle());
+    },
     async list(clientId, month) {
       return unwrap(await db().from('posts').select('*').eq('client_id', clientId).eq('month', month)
         .order('scheduled_for', { ascending: true, nullsFirst: false }).order('created_at'));

@@ -15,6 +15,7 @@ import MediaSection from './MediaSection';
 import WriteWithAi from './WriteWithAi';
 import DesignSection from './DesignSection';
 import CaptionTabs from './CaptionTabs';
+import ReviewSection from './ReviewSection';
 import { FORMATS, FORMAT_LABEL, PLATFORM_LABEL, timezoneLabel } from '@/lib/constants';
 import { fromZonedInput, toZonedInput } from '@/lib/calendar';
 import { deleteMedia } from '@/lib/media';
@@ -138,7 +139,7 @@ export default function PostEditor({ clientId, post, rules, open, onClose, onSav
                     {warnings.map((w) => <p key={w} className="flex gap-2"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />{w}</p>)}
                   </div>
                 )}
-                <p className="text-xs text-muted-foreground">Client review and publishing arrive in Phase 3.</p>
+                {post.id && <ReviewSection key={post.id} post={post} clientId={clientId} />}
               </div>
             </div>
           </div>

@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { Loader2, LogOut } from 'lucide-react';
+import { ImageIcon, Loader2, LogOut, Upload } from 'lucide-react';
 import { backend } from '@/api/backend';
 import { useAuth } from '@/lib/AuthContext';
 import { Button } from '@/components/ui/button';
@@ -9,6 +9,10 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { toast } from '@/components/ui/use-toast';
 import AiSettings from '@/components/settings/AiSettings';
+import { Switch } from '@/components/ui/switch';
+import { mediaUrl, uploadAccountImage } from '@/lib/media';
+import { shrinkImage } from '@/lib/design';
+import { logoSrc } from '@/api/review';
 
 function Section({ title, description, children }) {
   return (
@@ -36,6 +40,40 @@ function ProfileForm({ user }) {
       <div className="space-y-2"><Label htmlFor="email">Email</Label><Input id="email" value={user.email} disabled /></div>
       <div className="sm:col-span-2"><Button type="submit" disabled={save.isPending}>Save</Button></div>
     </form>
+  );
+}
+
+/** Your logo, shown on client review pages. */
+function LogoField({ value, onChange }) {
+  const input = useRef(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const src = logoSrc(value, mediaUrl);
+  const pick = async (file) => {
+    if (!file) return;
+    setBusy(true); setError('');
+    try {
+      const small = file.size > 2 * 1048576 && file.type !== 'image/png' ? await shrinkImage(file, 800) : file;
+      onChange((await uploadAccountImage(small)).key);
+    } catch (err) { setError(err.message); } finally { setBusy(false); if (input.current) input.current.value = ''; }
+  };
+  return (
+    <div className="space-y-2 sm:col-span-2">
+      <Label>Logo</Label>
+      <div className="flex items-center gap-3">
+        <div className="flex h-16 w-24 shrink-0 items-center justify-center overflow-hidden rounded-lg border bg-white">
+          {src ? <img src={src} alt="Your logo" className="max-h-full max-w-full object-contain p-1" /> : <ImageIcon className="h-5 w-5 text-muted-foreground" aria-hidden="true" />}
+        </div>
+        <input ref={input} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={(e) => pick(e.target.files?.[0])} />
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" variant="outline" className="h-11" disabled={busy} onClick={() => input.current?.click()}>
+            {busy ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Upload className="mr-1.5 h-4 w-4" />}{src ? 'Replace' : 'Upload logo'}
+          </Button>
+          {src && <Button type="button" variant="ghost" className="h-11" onClick={() => onChange('')}>Remove</Button>}
+        </div>
+      </div>
+      <p className={error ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}>{error || 'PNG with a transparent background looks best. Remember to save.'}</p>
+    </div>
   );
 }
 
@@ -69,7 +107,11 @@ function BrandingForm({ user }) {
         <Label htmlFor="timezone">Time zone</Label>
         <Input id="timezone" value={form.timezone} onChange={set('timezone')} placeholder="America/New_York" />
       </div>
-      <p className="text-xs text-muted-foreground sm:col-span-2">Logo upload arrives with media storage in Phase 1.</p>
+      <LogoField value={form.logo_url} onChange={(logo_url) => setForm((f) => ({ ...f, logo_url }))} />
+      <label className="flex items-start gap-3 text-sm sm:col-span-2">
+        <Switch checked={form.notify_email !== false} onCheckedChange={(v) => setForm((f) => ({ ...f, notify_email: v }))} className="mt-0.5" />
+        <span>Email me when a client approves or comments<span className="block text-xs text-muted-foreground">Sent to {user.email}.</span></span>
+      </label>
       <div className="sm:col-span-2"><Button type="submit" disabled={save.isPending || !colorValid}>Save branding</Button></div>
     </form>
   );
@@ -100,7 +142,7 @@ export default function Settings() {
         <p className="mt-1 text-sm text-muted-foreground">Your account and the branding your clients see.</p>
       </header>
       <Section title="Profile"><ProfileForm user={user} /></Section>
-      <Section title="Your branding" description="Appears next to your client's name on review pages and emails."><BrandingForm user={user} /></Section>
+      <Section title="Your branding" description="Shown to your clients on their review link."><BrandingForm user={user} /></Section>
       <Section title="AI" description="Plans months and writes captions for your clients."><AiSettings /></Section>
       <Section title="Password"><PasswordForm /></Section>
       <Section title="Sign out" description={`Signed in as ${user.email}.`}>

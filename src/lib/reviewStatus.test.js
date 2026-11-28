@@ -1,0 +1,21 @@
+import { describe, expect, it } from 'vitest';
+import { newReviewToken, reviewCounts, reviewState, sendable } from './reviewStatus';
+
+describe('review status', () => {
+  it('makes url-safe tokens the database accepts', () => {
+    const t = newReviewToken();
+    expect(t).toMatch(/^[A-Za-z0-9_-]{32}$/);
+    expect(newReviewToken()).not.toBe(t);
+  });
+  it('knows where each post stands', () => {
+    expect(reviewState({ client_status: 'not_shared' }).key).toBe('not_shared');
+    expect(reviewState({ client_status: 'awaiting_review' }).key).toBe('waiting');
+    expect(reviewState({ client_status: 'approved', version: 3, review_approved_version: 2 }).edited).toBe(true);
+  });
+  it('counts and picks posts to send', () => {
+    const posts = [{ id: 1, client_status: 'not_shared' }, { id: 2, client_status: 'not_shared', is_placeholder: true },
+      { id: 3, client_status: 'awaiting_review', review_unseen: 2 }, { id: 4, client_status: 'approved' }];
+    expect(sendable(posts).map((p) => p.id)).toEqual([1]);
+    expect(reviewCounts(posts)).toEqual({ toSend: 1, waiting: 1, approved: 1, unseen: 2 });
+  });
+});

@@ -27,6 +27,17 @@ export async function uploadMedia(clientId, file) {
   return res.json();
 }
 
+/** Upload one of the user's own images (their business logo), not tied to a client. */
+export async function uploadAccountImage(file) {
+  const res = await fetch('/api/media?scope=account', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${await token()}`, 'Content-Type': file.type, 'X-File-Name': encodeURIComponent(file.name) },
+    body: file,
+  });
+  if (!res.ok) throw new Error(await readError(res));
+  return res.json();
+}
+
 /** Upload a font file. Browsers often don't know a font's type, so it comes from the extension. */
 export async function uploadFont(clientId, file) {
   const ext = String(file.name).split('.').pop().toLowerCase();

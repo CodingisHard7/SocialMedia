@@ -16,6 +16,7 @@ import Admin from '@/pages/Admin';
 import NotFound from '@/pages/NotFound';
 import ClientCalendar from '@/pages/ClientCalendar';
 import ClientSettings from '@/pages/ClientSettings';
+import Review from '@/pages/Review';
 
 function FullPageSpinner() {
   return (
@@ -49,6 +50,7 @@ export default function App() {
         <BrowserRouter>
           <Routes>
             <Route path="/auth/callback" element={<AuthCallback />} />
+            <Route path="/review/:token" element={<Review />} />
             <Route element={<PublicOnly />}>
               <Route path="/login" element={<Login />} />
               <Route path="/signup" element={<SignUp />} />

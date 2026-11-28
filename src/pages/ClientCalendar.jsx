@@ -15,6 +15,7 @@ import { AgendaView, MonthGrid, PostList } from '@/components/calendar/CalendarV
 import { useIsMobile } from '@/hooks/use-mobile';
 import PostEditor from '@/components/calendar/PostEditor';
 import PlanWithAi from '@/components/calendar/PlanWithAi';
+import ReviewPanel, { ReviewButton } from '@/components/calendar/ReviewPanel';
 import { fromZonedInput, isMonth, monthLabel, monthOf, monthSlots, shiftMonth, thisMonth } from '@/lib/calendar';
 import { feedBalanceIssues } from '@/lib/post';
 import { designStates } from '@/lib/design';
@@ -32,6 +33,7 @@ export default function ClientCalendar() {
   const [view, setView] = useState(() => { try { return localStorage.getItem(VIEW_KEY) || 'grid'; } catch { return 'grid'; } });
   const [editing, setEditing] = useState(null);
   const [brief, setBrief] = useState('');
+  const [reviewOpen, setReviewOpen] = useState(false);
   const isMobile = useIsMobile();
 
   const clientQuery = useQuery({ queryKey: ['client', clientId], queryFn: () => backend.clients.get(clientId) });
@@ -83,6 +85,15 @@ export default function ClientCalendar() {
   });
 
   const openPost = (p) => { savePost.reset(); removePost.reset(); setEditing(p); };
+  // Links from emails (?post=<id>) open that post, in whichever month it is.
+  const linkedPost = params.get('post');
+  useEffect(() => {
+    if (!linkedPost) return;
+    backend.posts.get(linkedPost).then((p) => {
+      if (p && p.client_id === clientId) { setParams({ month: p.month }, { replace: true }); openPost(p); }
+      else setParams({ month }, { replace: true });
+    }).catch(() => {});
+  }, [linkedPost]); // eslint-disable-line react-hooks/exhaustive-deps
   const addPost = (date, at) => openPost({
     scheduled_for: at || fromZonedInput(`${date}T${rules.default_time}`, tz),
     post_type: '', format: rules.formats[0] || 'single_image', platforms: rules.platforms,
@@ -118,11 +129,14 @@ export default function ClientCalendar() {
           <Link to="/" className="text-sm text-muted-foreground hover:text-foreground">Clients</Link>
           <h1 className="truncate text-xl font-semibold md:text-2xl">{client.name}</h1>
         </div>
+        <div className="flex shrink-0 items-center gap-2">
+        <ReviewButton posts={posts} compact={isMobile} onClick={() => setReviewOpen(true)} />
         <Button asChild variant="outline" size={isMobile ? 'icon' : 'default'} className="shrink-0">
           <Link to={`/clients/${client.id}/settings`} aria-label="Client settings">
             <Settings2 className="h-4 w-4 md:mr-2" aria-hidden="true" /><span className="hidden md:inline">Client settings</span>
           </Link>
         </Button>
+        </div>
       </header>
 
       {!client.rules_saved_at && (
@@ -198,6 +212,8 @@ export default function ClientCalendar() {
         </Button>
       )}
 
+      <ReviewPanel open={reviewOpen} onOpenChange={setReviewOpen} client={client} user={user} posts={posts} month={month} tz={tz}
+        onOpenPost={(p) => { setReviewOpen(false); openPost(p); }} />
       <PostEditor
         clientId={clientId} post={editing} rules={rules} open={!!editing} onClose={() => setEditing(null)}
         onSave={async (body, { keepOpen = false } = {}) => { try { await savePost.mutateAsync({ ...body, keepOpen }); return true; } catch { return false; } }}

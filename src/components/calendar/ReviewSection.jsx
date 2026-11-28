@@ -1,0 +1,137 @@
+/**
+ * The post's client review, in the post editor: where it stands (not sent, with the client,
+ * approved), sending it or taking it off the link, reopening an approved post, and the chat with
+ * the client about this post.
+ */
+import { useEffect, useRef, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowUp, CheckCircle2, Clock, Loader2, MessageCircle, RotateCcw, Send } from 'lucide-react';
+import { backend } from '@/api/backend';
+import { useAuth } from '@/lib/AuthContext';
+import { Button } from '@/components/ui/button';
+import { toast } from '@/components/ui/use-toast';
+import { mediaUrl } from '@/lib/media';
+import { reviewState } from '@/lib/reviewStatus';
+import { cn } from '@/lib/utils';
+
+const shortDate = (iso) => (iso ? new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '');
+
+function Thread({ messages }) {
+  return (
+    <div className="space-y-2.5">
+      {messages.map((m) => (m.author === 'system' || m.kind === 'approve' ? (
+        <div key={m.id} className="space-y-1 text-center">
+          <p className="text-xs font-medium text-muted-foreground">{m.kind === 'approve' ? `${m.name} approved this post` : `${m.name} reopened it for changes`} · {shortDate(m.created_at)}</p>
+          {m.message && <p className="mx-auto max-w-[90%] rounded-2xl bg-muted px-3 py-2 text-left text-sm">{m.message}</p>}
+        </div>
+      ) : (
+        <div key={m.id} className={cn('flex flex-col', m.author === 'team' ? 'items-end' : 'items-start')}>
+          <span className="mb-0.5 px-1 text-[11px] text-muted-foreground">{m.name} · {shortDate(m.created_at)}</span>
+          <div className={cn('max-w-[90%] space-y-2 rounded-2xl px-3 py-2 text-sm', m.author === 'team' ? 'rounded-br-md bg-primary text-primary-foreground' : 'rounded-bl-md bg-muted')}>
+            {(m.attachments || []).map((a) => (String(a.mime).startsWith('video/')
+              ? <video key={a.key} src={mediaUrl(a.key)} controls playsInline className="max-h-48 w-full rounded-lg bg-black" />
+              : <a key={a.key} href={mediaUrl(a.key)} target="_blank" rel="noreferrer"><img src={mediaUrl(a.key)} alt={a.name || 'Photo from the client'} className="max-h-48 rounded-lg" /></a>))}
+            {m.message && <p className="whitespace-pre-line break-words">{m.message}</p>}
+          </div>
+        </div>
+      )))}
+    </div>
+  );
+}
+
+export default function ReviewSection({ post: initial, clientId }) {
+  const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const [text, setText] = useState('');
+  const [chatOpen, setChatOpen] = useState(false);
+  const end = useRef(null);
+  const { data: post = initial } = useQuery({ queryKey: ['post', initial.id], queryFn: () => backend.posts.get(initial.id), refetchInterval: 30_000, initialData: initial, initialDataUpdatedAt: 0 });
+  const { data: messages = [] } = useQuery({ queryKey: ['review-messages', initial.id], queryFn: () => backend.review.messages(initial.id), refetchInterval: 30_000 });
+  const { data: profile } = useQuery({ queryKey: ['profile', user.id], queryFn: () => backend.profile.get(user.id) });
+  const state = reviewState(post);
+  const unseen = post.review_unseen || 0;
+  const comments = messages.filter((m) => m.kind === 'message' || m.message).length;
+
+  const refresh = () => {
+    queryClient.invalidateQueries({ queryKey: ['post', initial.id] });
+    queryClient.invalidateQueries({ queryKey: ['review-messages', initial.id] });
+    queryClient.invalidateQueries({ queryKey: ['posts', clientId] });
+  };
+  // Opening the chat marks the client's messages as read.
+  useEffect(() => {
+    if (chatOpen && unseen) backend.review.markSeen(initial.id).then(refresh).catch(() => {});
+    if (chatOpen) setTimeout(() => end.current?.scrollIntoView({ block: 'nearest' }), 50);
+  }, [chatOpen, unseen, messages.length]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const fail = (title) => (err) => toast({ title, description: err.message, variant: 'destructive' });
+  const share = useMutation({
+    mutationFn: async (on) => {
+      if (on && !(await backend.review.link(clientId))) await backend.review.createLink(user.id, clientId);
+      return backend.review.share([initial.id], on);
+    },
+    onSuccess: (_, on) => { refresh(); queryClient.invalidateQueries({ queryKey: ['review-link', clientId] }); toast({ title: on ? 'On the review link. Share the link from Client review.' : 'Taken off the review link' }); },
+    onError: fail('Could not change the review link'),
+  });
+  const reopen = useMutation({ mutationFn: () => backend.review.reopen(initial.id), onSuccess: () => { refresh(); toast({ title: 'Reopened: the client can comment and approve again' }); }, onError: fail('Could not reopen') });
+  const send = useMutation({
+    mutationFn: () => backend.review.send({ userId: user.id, clientId, postId: initial.id, name: profile?.full_name || user.email.split('@')[0], message: text.trim() }),
+    onSuccess: () => { setText(''); refresh(); },
+    onError: fail('Could not send'),
+  });
+
+  const icon = state.key === 'approved' ? <CheckCircle2 className="h-4 w-4 text-emerald-600" /> : state.key === 'waiting' ? <Clock className="h-4 w-4 text-sky-600" /> : <Send className="h-4 w-4 text-muted-foreground" />;
+  return (
+    <section className="space-y-3 rounded-xl border p-3" aria-label="Client review">
+      <div className="flex items-start gap-2">
+        <span className="mt-0.5 shrink-0" aria-hidden="true">{icon}</span>
+        <div className="min-w-0 flex-1 text-sm">
+          <p className="font-medium">Client review</p>
+          <p className="text-muted-foreground">
+            {state.key === 'not_shared' && 'Not on the review link yet.'}
+            {state.key === 'waiting' && `With the client${post.review_shared_at ? ` since ${shortDate(post.review_shared_at)}` : ''}.`}
+            {state.key === 'approved' && `Approved by ${post.review_approved_name || 'the client'}${post.review_approved_at ? ` on ${shortDate(post.review_approved_at)}` : ''}.`}
+          </p>
+          {state.edited && <p className="mt-1 text-amber-800">You&apos;ve changed it since. The client sees the new version; reopen it if they should approve again.</p>}
+        </div>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {state.key === 'not_shared' && (
+          <Button type="button" className="h-10 flex-1" disabled={share.isPending || post.is_placeholder} onClick={() => share.mutate(true)}>
+            {share.isPending ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Send className="mr-1.5 h-4 w-4" />}Send for review
+          </Button>
+        )}
+        {state.key === 'approved' && (
+          <Button type="button" variant="outline" className="h-10 flex-1" disabled={reopen.isPending} onClick={() => reopen.mutate()}>
+            <RotateCcw className="mr-1.5 h-4 w-4" />Reopen for changes
+          </Button>
+        )}
+        {(state.key !== 'not_shared' || comments > 0) && (
+          <Button type="button" variant="outline" className="relative h-10 flex-1" aria-expanded={chatOpen} onClick={() => setChatOpen((o) => !o)}>
+            <MessageCircle className="mr-1.5 h-4 w-4" />{chatOpen ? 'Hide comments' : `Comments${comments ? ` (${comments})` : ''}`}
+            {unseen > 0 && !chatOpen && <span className="ml-1.5 rounded-full bg-primary px-1.5 text-[11px] font-semibold text-primary-foreground">{unseen} new</span>}
+          </Button>
+        )}
+      </div>
+      {post.is_placeholder && state.key === 'not_shared' && <p className="text-xs text-muted-foreground">Placeholders can&apos;t be sent. Turn off Placeholder first.</p>}
+      {chatOpen && (
+        <div className="space-y-3 border-t pt-3">
+          {messages.length ? <Thread messages={messages} /> : <p className="text-sm text-muted-foreground">No comments yet. The client&apos;s comments show up here, and your replies show on their link.</p>}
+          <div ref={end} />
+          {state.key !== 'not_shared' && (
+            <div className="flex items-end gap-2">
+              <textarea value={text} onChange={(e) => setText(e.target.value)} rows={1} maxLength={4000} aria-label="Reply to the client" placeholder="Reply to the client…"
+                onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && window.matchMedia('(pointer: fine)').matches) { e.preventDefault(); if (text.trim()) send.mutate(); } }}
+                className="max-h-32 min-h-10 flex-1 resize-none rounded-2xl border bg-background px-3 py-2 text-base outline-none focus:ring-2 focus:ring-ring md:text-sm" />
+              <Button type="button" size="icon" className="h-10 w-10 shrink-0 rounded-full" aria-label="Send reply" disabled={!text.trim() || send.isPending} onClick={() => send.mutate()}>
+                {send.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowUp className="h-4 w-4" />}
+              </Button>
+            </div>
+          )}
+          {state.key === 'waiting' && (
+            <button type="button" className="text-xs text-muted-foreground underline-offset-2 hover:underline" disabled={share.isPending} onClick={() => share.mutate(false)}>Take this post off the review link</button>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
