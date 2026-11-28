@@ -43,9 +43,12 @@ export default function PlanWithAi({ client, month, openSlots, posts, beforeRun,
   if (!openSlots.length && !drafts.length) {
     if (!onNextMonth) return null;
     return (
-      <Button type="button" variant="outline" className={className} onClick={onNextMonth}>
-        No open slots left this month · Plan {monthLabel(shiftMonth(month, 1))}<ChevronRight className="ml-1 h-4 w-4" aria-hidden="true" />
-      </Button>
+      <div className={className}>
+        <p className="mb-1.5 text-center text-xs text-muted-foreground">No open slots left this month</p>
+        <Button type="button" variant="outline" className="h-auto min-h-11 w-full whitespace-normal" onClick={onNextMonth}>
+          <Sparkles className="mr-1.5 h-4 w-4 shrink-0" aria-hidden="true" />Plan {monthLabel(shiftMonth(month, 1))}<ChevronRight className="ml-1 h-4 w-4 shrink-0" aria-hidden="true" />
+        </Button>
+      </div>
     );
   }
 
