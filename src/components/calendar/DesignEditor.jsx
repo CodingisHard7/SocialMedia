@@ -13,6 +13,7 @@ import { designVersions, EDIT_CREDITS, editThread, withDesign } from '@/lib/desi
 import { mediaUrl } from '@/lib/media';
 import { cn } from '@/lib/utils';
 import ImageViewer from './ImageViewer';
+import { EditPanel, EditPreview, useHandEdit } from './DesignEditTab';
 
 const SUGGESTIONS = ['Make the logo smaller', 'Shorten the headline', 'Move the text to the top', 'Use the brand accent color for the button', 'Make the photo brighter'];
 
@@ -46,6 +47,8 @@ export default function DesignEditor({ open, onOpenChange, clientId, post, form,
   const thread = useMemo(() => editThread(runs), [runs]);
   const current = list.find((r) => r.id === currentId) || list[list.length - 1];
   const running = runs.find((r) => r.status === 'running');
+  const { data: client } = useQuery({ queryKey: ['client', clientId], queryFn: () => backend.clients.get(clientId), enabled: open });
+  const edit = useHandEdit({ version: current, client, post, versions: list });
 
   // When my edit finishes with a new version, show it.
   useEffect(() => {
@@ -62,6 +65,16 @@ export default function DesignEditor({ open, onOpenChange, clientId, post, form,
       queryClient.invalidateQueries({ queryKey: ['design-runs', post.id] });
       queryClient.invalidateQueries({ queryKey: ['design-runs-client', clientId] });
       queryClient.invalidateQueries({ queryKey: ['entitlement'] });
+    },
+    onError: (err) => setError(err.message),
+  });
+  const saveManual = useMutation({
+    mutationFn: ({ html, photoKey }) => backend.design.start({ kind: 'manual', clientId, postId: post.id, parentId: current.id, html, photoKey }),
+    onMutate: () => setError(''),
+    onSuccess: (run) => {
+      setWaitingFor(run.id);
+      queryClient.invalidateQueries({ queryKey: ['design-runs', post.id] });
+      queryClient.invalidateQueries({ queryKey: ['design-runs-client', clientId] });
     },
     onError: (err) => setError(err.message),
   });
@@ -90,7 +103,9 @@ export default function DesignEditor({ open, onOpenChange, clientId, post, form,
           <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
             {/* The design */}
             <div className="shrink-0 border-b bg-muted/40 p-3 sm:w-[46%] sm:border-b-0 sm:border-r">
-              {current && (
+              {current && tab === 'edit' && !running ? (
+                <div className="mx-auto h-[34dvh] sm:h-auto sm:w-full" style={{ aspectRatio: '4 / 5' }}><EditPreview edit={edit} /></div>
+              ) : current && (
                 <button type="button" onClick={() => setViewing(true)} aria-label="View full screen" className="relative mx-auto block h-[34dvh] sm:h-auto sm:w-full" style={{ aspectRatio: '4 / 5' }}>
                   <img src={mediaUrl(current.png_key)} alt={`Design version ${number.get(current.id)}`} className="h-full w-full rounded-lg border bg-muted object-contain" />
                   {running && (
@@ -170,11 +185,12 @@ export default function DesignEditor({ open, onOpenChange, clientId, post, form,
                   </form>
                 </>
               ) : (
-                <div className="flex-1 space-y-2 p-4 text-sm text-muted-foreground">
-                  <p className="font-medium text-foreground">Direct editing is coming next.</p>
-                  <p>Tap any text to change the words, resize the text and logo, swap the photo and pick brand colors and fonts, without using credits.</p>
-                  <p>For now, use Chat: for example &ldquo;change the headline to TAKE A BITE&rdquo;.</p>
-                </div>
+                <>
+                  {error && <p className="px-3 pt-2 text-sm text-destructive" role="alert">{error}</p>}
+                  {running ? (
+                    <p className="flex items-center gap-2 p-4 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />{running.step || 'Working'}… Your new version will show up here.</p>
+                  ) : current && <EditPanel edit={edit} saving={saveManual.isPending} onSave={(html, photoKey) => saveManual.mutate({ html, photoKey })} />}
+                </>
               )}
             </div>
           </div>

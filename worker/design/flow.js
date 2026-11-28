@@ -146,7 +146,8 @@ export class DesignFlow extends WorkflowEntrypoint {
     try {
       const ctx = await step.do('context', STEP, () => call('context'));
       const result = ctx.kind === 'style' ? await this.style(ctx, step, call)
-        : ctx.kind === 'edit' ? await this.edit(ctx, step, call) : await this.design(ctx, step, call);
+        : ctx.kind === 'edit' ? await this.edit(ctx, step, call)
+          : ctx.kind === 'manual' ? await this.manual(ctx, step, call) : await this.design(ctx, step, call);
       await step.do('finish', STEP, () => call('finish', { ok: true, ...result }));
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Something went wrong.';
@@ -275,6 +276,28 @@ export class DesignFlow extends WorkflowEntrypoint {
       return putFinal(env, call, ctx, await bytesOf(env, best.png), 'image/png', 'design.png');
     });
     return { png_key: pngKey, html: best.html, score: best.score, issues: best.issues, rationale: first.rationale, photo_key: photoKey, photo_ai: photoAi, photo_ok: best.photoOk };
+  }
+
+  /** Edit tab: the user's own changes. No AI: render and save. */
+  async manual(ctx, step, call) {
+    const env = this.env;
+    const tmp = (name) => `tmp/${ctx.run_id}/${name}`;
+    const fonts = designFonts(ctx.client.fonts, ctx.style.guide);
+    const e = ctx.edit;
+    await step.do('prepare images', STEP, async () => {
+      const logoObj = ctx.client.logo?.key && await env.MEDIA.get(ctx.client.logo.key);
+      if (!logoObj) throw new Error('The client\'s logo couldn\'t be read. Upload it again in Client settings → Brand.');
+      await env.MEDIA.put(tmp('logo.png'), await shrink(env, logoObj.body, { width: 800, height: 800, format: 'image/png' }));
+      const photo = await env.MEDIA.get(e.parent_photo);
+      if (!photo) throw new Error('That photo is gone. Pick another one.');
+      await env.MEDIA.put(tmp('photo.jpg'), await shrink(env, new Uint8Array(await photo.arrayBuffer()), { width: 1600, height: 1600, quality: 86 }));
+      return true;
+    });
+    const pngKey = await step.do('render', STEP, async () => {
+      const r = await render(env, e.parent_html, { photo: tmp('photo.jpg'), logo: tmp('logo.png'), fonts });
+      return putFinal(env, call, ctx, r.png, 'image/png', 'design.png');
+    });
+    return { reply: 'Saved your changes.', html: e.parent_html, png_key: pngKey, photo_key: e.parent_photo, photo_ai: e.parent_photo_ai };
   }
 
   /** Chat edit: change one design the way the user asked, check the layout, fix collisions once. */

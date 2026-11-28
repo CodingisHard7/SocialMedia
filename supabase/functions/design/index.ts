@@ -3,7 +3,8 @@
  * Browser Rendering); it calls these routes with a one-run token.
  *
  *   POST start     (signed-in user)  check plan, client, post and credits; create the run
- *                                    kind: 'design' (new design), 'style' (style guide), 'edit' (chat edit of one version)
+ *                                    kind: 'design' (new design), 'style' (style guide), 'edit' (chat edit of one version),
+ *                                    'manual' (changes made by hand in the Edit tab: render only, no AI, no credits)
  *   POST context   (run token)       everything the workflow needs, no keys
  *   POST access    (run token)       the AI keys for this run (used inside a step, never stored)
  *   POST progress  (run token)       "Writing the layout", "Reviewing"… for the app
@@ -71,7 +72,7 @@ async function designAccess(userId: string) {
 async function start(req: Request) {
   const { user, userClient } = await authenticatedContext(req);
   const body = await req.json().catch(() => ({}));
-  const kind = body.kind === 'style' ? 'style' : body.kind === 'edit' ? 'edit' : 'design';
+  const kind = (['style', 'edit', 'manual'].includes(body.kind) ? body.kind : 'design') as 'design' | 'style' | 'edit' | 'manual';
   const db = adminClient();
 
   const { data: entitlement } = await userClient.rpc('current_entitlement');
@@ -83,8 +84,10 @@ async function start(req: Request) {
   let post = null;
   let parent: Record<string, any> | null = null;
   const instruction = String(body.instruction || '').trim().slice(0, 1000);
-  if (kind === 'edit') {
-    if (!instruction) throw new HttpError('Say what you\'d like to change.');
+  const manualHtml = kind === 'manual' ? String(body.html || '') : '';
+  if (kind === 'edit' || kind === 'manual') {
+    if (kind === 'edit' && !instruction) throw new HttpError('Say what you\'d like to change.');
+    if (kind === 'manual' && (manualHtml.length < 50 || manualHtml.length > 200000 || !/<(html|body|div)[\s>]/i.test(manualHtml))) throw new HttpError('The edited design came back empty.');
     const { data } = await db.from('design_runs').select('id, user_id, client_id, post_id, status, png_key').eq('id', body.parent_id).maybeSingle();
     if (!data || data.user_id !== user.id || data.client_id !== client.id || data.status !== 'ready' || !data.png_key || !data.post_id) throw new HttpError('That design can\'t be edited.', 404);
     const { data: p } = await userClient.from('posts').select('id, format, media').eq('id', data.post_id).maybeSingle();
@@ -106,13 +109,13 @@ async function start(req: Request) {
     .eq(kind === 'style' ? 'kind' : 'post_id', kind === 'style' ? 'style' : post!.id).gt('created_at', new Date(Date.now() - 20 * 60_000).toISOString()).limit(1);
   if (busy?.length) throw new HttpError(kind === 'style' ? 'The style guide is already being built.' : 'This post is already being designed. Wait for it to finish.', 409);
 
-  const access = await designAccess(user.id);
+  const access = kind === 'manual' ? { managed: false, image: null } : await designAccess(user.id);
   if (kind === 'design' && !post!.media?.some((m: { mime?: string; design?: boolean }) => String(m.mime).startsWith('image/') && !m.design) && !access.image) {
     throw new HttpError('Your AI provider can\'t make photos. Add a photo to the post first, or use Mosscal AI.');
   }
-  const credits = access.managed ? { design: DESIGN_CREDITS, style: STYLE_CREDITS, edit: EDIT_CREDITS }[kind] : 0;
+  const credits = access.managed ? { design: DESIGN_CREDITS, style: STYLE_CREDITS, edit: EDIT_CREDITS, manual: 0 }[kind] : 0;
   const spendAs = { managed: access.managed } as AiAccess;
-  if (!(await spendCredits(user.id, spendAs, credits, { design: `Design a post for ${client.name}`, style: `Style guide for ${client.name}`, edit: `Edit a design for ${client.name}` }[kind]))) {
+  if (!(await spendCredits(user.id, spendAs, credits, { design: `Design a post for ${client.name}`, style: `Style guide for ${client.name}`, edit: `Edit a design for ${client.name}`, manual: '' }[kind]))) {
     throw new HttpError(`This needs ${credits} AI credits. Add credits, upgrade, or use your own AI key in Settings.`, 402);
   }
 
@@ -121,6 +124,11 @@ async function start(req: Request) {
     user_id: user.id, client_id: client.id, post_id: post?.id || null, kind, token_hash: await sha256(token),
     credits, managed: access.managed, new_photo: Boolean(body.new_photo),
     parent_id: parent?.id || null, instruction: kind === 'edit' ? instruction : null,
+    ...(kind === 'manual' ? {
+      html: manualHtml,
+      photo_key: typeof body.photo_key === 'string' && body.photo_key.startsWith(`u/${user.id}/c/${client.id}/`) ? body.photo_key : null,
+      step: 'Saving your changes',
+    } : {}),
   }).select('id, kind, status, step, created_at').single();
   if (error) { await refundCredits(user.id, spendAs, credits, 'Design could not start'); throw error; }
   if (kind === 'style') {
@@ -145,7 +153,15 @@ async function context(run: Record<string, any>) {
   if (!client) throw new HttpError('Client not found.', 404);
   const brand = client.brand || {};
   let edit = null;
-  if (run.kind === 'edit') {
+  if (run.kind === 'manual') {
+    const { data: parent } = await db.from('design_runs').select('photo_key, photo_ai').eq('id', run.parent_id).maybeSingle();
+    const photo = run.photo_key || parent?.photo_key;
+    if (!photo) throw new HttpError('This design has no photo.', 404);
+    // The photo is AI-made unless it is one of the post's own uploads.
+    const ownPhotos = ((post?.media || []) as { key: string }[]).map((m) => m.key);
+    const photoAi = photo === parent?.photo_key ? Boolean(parent?.photo_ai) : !ownPhotos.includes(photo);
+    edit = { parent_html: run.html, parent_photo: photo, parent_photo_ai: photoAi, parent_png: null, instruction: null, history: [] };
+  } else if (run.kind === 'edit') {
     const [{ data: parent }, { data: history }] = await Promise.all([
       db.from('design_runs').select('id, html, photo_key, photo_ai, png_key').eq('id', run.parent_id).maybeSingle(),
       db.from('design_runs').select('instruction, reply').eq('post_id', run.post_id).eq('kind', 'edit').neq('id', run.id)
@@ -179,7 +195,7 @@ async function usage(run: Record<string, any>, body: Record<string, any>) {
       + images * Number(m?.image_price_each || 0);
   }
   await adminClient().from('ai_usage').insert({
-    user_id: run.user_id, client_id: run.client_id, feature: ({ design: 'design', style: 'style_guide', edit: 'design_edit' } as Record<string, string>)[run.kind],
+    user_id: run.user_id, client_id: run.client_id, feature: ({ design: 'design', style: 'style_guide', edit: 'design_edit', manual: 'design_manual' } as Record<string, string>)[run.kind],
     provider: String(body.provider || '').slice(0, 20), model: String(body.model || '').slice(0, 100), managed: run.managed,
     input_tokens: input, output_tokens: output, images, cost_usd: cost, credits: body.first ? run.credits : 0, ok: body.ok !== false,
   });
@@ -203,7 +219,7 @@ async function finish(run: Record<string, any>, body: Record<string, any>) {
     const error = String(body.error || 'Something went wrong.').slice(0, 400);
     await db.from('design_runs').update({ status: 'failed', error, step: 'Failed' }).eq('id', run.id);
     if (run.kind === 'edit') await db.from('design_runs').update({ reply: 'Sorry, that change didn\'t work. Please try again.' }).eq('id', run.id);
-    if (run.credits) await refundCredits(run.user_id, { managed: run.managed } as AiAccess, run.credits, ({ design: 'Design failed', style: 'Style guide failed', edit: 'Edit failed' } as Record<string, string>)[run.kind]);
+    if (run.credits) await refundCredits(run.user_id, { managed: run.managed } as AiAccess, run.credits, ({ design: 'Design failed', style: 'Style guide failed', edit: 'Edit failed', manual: 'Edit failed' } as Record<string, string>)[run.kind]);
     if (run.kind === 'style') await db.from('client_styles').update({ status: 'failed', error }).eq('client_id', run.client_id);
     return json({ ok: true });
   }
@@ -217,7 +233,7 @@ async function finish(run: Record<string, any>, body: Record<string, any>) {
     await db.from('design_runs').update({ status: 'ready', step: 'Done' }).eq('id', run.id);
     return json({ ok: true });
   }
-  if (run.kind === 'edit') {
+  if (run.kind === 'edit' || run.kind === 'manual') {
     const reply = String(body.reply || '').trim().slice(0, 2000) || 'Done.';
     if (!body.png_key) {
       // Nothing changed (e.g. the request was off-brand): answer, and give the credits back.

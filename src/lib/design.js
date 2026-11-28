@@ -7,11 +7,11 @@ export const EDIT_CREDITS = 3;
 export const MAX_EXAMPLES = 8;
 
 /** Start a design ({ kind: 'design', clientId, postId }) or style guide ({ kind: 'style', clientId }) run. */
-export async function startDesign({ kind = 'design', clientId, postId, newPhoto = false, parentId, instruction }) {
+export async function startDesign({ kind = 'design', clientId, postId, newPhoto = false, parentId, instruction, html, photoKey }) {
   const res = await fetch('/api/design', {
     method: 'POST',
     headers: { Authorization: `Bearer ${await token()}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ kind, client_id: clientId, post_id: postId, new_photo: newPhoto, parent_id: parentId, instruction }),
+    body: JSON.stringify({ kind, client_id: clientId, post_id: postId, new_photo: newPhoto, parent_id: parentId, instruction, html, photo_key: photoKey }),
   });
   if (!res.ok) throw new Error(res.status === 404 ? 'Design only works on the live site, not in local preview.' : await readError(res));
   return (await res.json()).run;

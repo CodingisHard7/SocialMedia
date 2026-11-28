@@ -98,14 +98,14 @@ export default function DesignSection({ clientId, post, form, onUse }) {
             {history.map((r) => {
               const selected = !running && r.id === shown?.id;
               return (
-                <button key={r.id} type="button" role="radio" aria-checked={selected} aria-label={`Version ${order.get(r.id)}${r.kind === 'edit' ? ', edited' : ''}, ${ago(r.created_at)}`}
+                <button key={r.id} type="button" role="radio" aria-checked={selected} aria-label={`Version ${order.get(r.id)}${r.kind === 'edit' || r.kind === 'manual' ? ', edited' : ''}, ${ago(r.created_at)}`}
                   onClick={() => (running ? setViewing(r.png_key) : setPicked(r.id))}
                   className={cn('relative w-[72px] shrink-0 text-left', !selected && 'opacity-75')}>
                   <span className={cn('block h-20 overflow-hidden rounded-md border-2', selected ? 'border-primary' : 'border-transparent')}>
                     <img src={mediaUrl(r.png_key)} alt="" className="h-full w-full object-cover" />
                   </span>
                   {inUse(r.png_key) && <Check className="absolute right-1 top-1 h-4 w-4 rounded-full bg-primary p-0.5 text-primary-foreground" aria-hidden="true" />}
-                  <span className="mt-0.5 block whitespace-nowrap text-center text-[10px] leading-tight text-muted-foreground">#{order.get(r.id)}{r.kind === 'edit' ? ' ✎' : ''} · {ago(r.created_at)}</span>
+                  <span className="mt-0.5 block whitespace-nowrap text-center text-[10px] leading-tight text-muted-foreground">#{order.get(r.id)}{r.kind === 'edit' || r.kind === 'manual' ? ' ✎' : ''} · {ago(r.created_at)}</span>
                 </button>
               );
             })}

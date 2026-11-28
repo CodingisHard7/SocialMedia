@@ -23,13 +23,13 @@ export default function DesignLoading({ run }) {
         <Sparkles className="h-7 w-7 animate-pulse text-primary" aria-hidden="true" />
       </div>
       <div className="relative">
-        <p className="text-base font-semibold">{run.kind === 'edit' ? 'Making your change' : 'Creating a new design'}</p>
+        <p className="text-base font-semibold">{run.kind === 'edit' ? 'Making your change' : run.kind === 'manual' ? 'Saving your changes' : 'Creating a new design'}</p>
         <p className="mt-1 text-sm text-muted-foreground">{step}…</p>
       </div>
-      {run.kind !== 'edit' && <div className="relative flex gap-1" aria-hidden="true">
+      {run.kind === 'design' && <div className="relative flex gap-1" aria-hidden="true">
         {STEPS.map((s, i) => <span key={s} className={`h-1.5 w-5 rounded-full ${i <= at ? 'bg-primary' : 'bg-primary/15'}`} />)}
       </div>}
-      <p className="relative text-xs tabular-nums text-muted-foreground">{elapsed(run.created_at, now)} · usually {run.kind === 'edit' ? 'about a minute' : '3–6 minutes'}</p>
+      <p className="relative text-xs tabular-nums text-muted-foreground">{elapsed(run.created_at, now)} · usually {run.kind === 'edit' ? 'about a minute' : run.kind === 'manual' ? 'a few seconds' : '3–6 minutes'}</p>
       <p className="relative text-xs text-muted-foreground">You can keep editing or close this window.</p>
     </div>
   );
