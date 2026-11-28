@@ -76,14 +76,42 @@ function shieldPicker() {
   return () => types.forEach((t) => window.removeEventListener(t, stop, true));
 }
 
+/** What the browser blocked while Drive was opening (shown in the error, so problems can be fixed). */
+function watchBlocked() {
+  const blocked = new Set();
+  const on = (e) => blocked.add(`${e.violatedDirective} ${String(e.blockedURI).slice(0, 80)}`);
+  document.addEventListener('securitypolicyviolation', on);
+  return { list: () => [...blocked].join('; '), stop: () => document.removeEventListener('securitypolicyviolation', on) };
+}
+
+const withTimeout = (promise, ms, message) => Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error(message)), ms))]);
+
 /** Open the Google Picker. Resolves with the picked files (empty if cancelled). */
-export async function pickFromDrive(config, { multiple = false, videos = false } = {}) {
-  const [token] = await Promise.all([accessToken(config.client_id), loadPicker()]);
+export async function pickFromDrive(config, opts = {}) {
+  const blocked = watchBlocked();
+  try {
+    return await openPicker(config, opts, blocked);
+  } catch (err) {
+    const why = blocked.list();
+    throw new Error(why ? `${err.message} (blocked: ${why})` : err.message);
+  } finally {
+    blocked.stop();
+  }
+}
+
+async function openPicker(config, { multiple = false, videos = false }) {
+  const [token] = await Promise.all([
+    withTimeout(accessToken(config.client_id), 180_000, 'Google sign-in didn\'t finish.'),
+    withTimeout(loadPicker(), 30_000, 'Google Drive couldn\'t load.'),
+  ]);
   const { google } = window;
   const types = [...DRIVE_IMAGE_TYPES, ...(videos ? DRIVE_VIDEO_TYPES : [])].join(',');
   const unshield = shieldPicker();
-  return new Promise((resolve) => {
-    const done = (value) => { unshield(); resolve(value); };
+  return new Promise((resolve, reject) => {
+    // If the picker never reports that it loaded, stop waiting and say so.
+    let loadedYet = false;
+    const timer = setTimeout(() => { if (!loadedYet) { unshield(); document.querySelectorAll('.picker-dialog, .picker-dialog-bg').forEach((el) => el.remove()); reject(new Error('Google Drive didn\'t open.')); } }, 25_000);
+    const done = (value) => { clearTimeout(timer); unshield(); resolve(value); };
     const view = new google.picker.DocsView(google.picker.ViewId.DOCS).setMimeTypes(types).setIncludeFolders(true).setSelectFolderEnabled(false);
     const builder = new google.picker.PickerBuilder()
       .addView(view)
@@ -93,6 +121,7 @@ export async function pickFromDrive(config, { multiple = false, videos = false }
       .setSize(Math.min(1051, window.innerWidth), Math.min(650, window.innerHeight))
       .setCallback((data) => {
         const action = data[google.picker.Response.ACTION];
+        if (action === google.picker.Action.LOADED) loadedYet = true;
         if (action === google.picker.Action.PICKED) done({ token, docs: data[google.picker.Response.DOCUMENTS] || [] });
         else if (action === google.picker.Action.CANCEL) done({ token, docs: [] });
       });
