@@ -255,7 +255,8 @@ STYLE GUIDE:
 ${String(ctx.style.guide || '(none)').slice(0, 6000)}
 ${ctx.rules.avoid ? `NEVER mention or claim: ${ctx.rules.avoid}\n` : ''}
 POST: ${p.topic || p.headline || ''}
-Caption (published under the post, not on the graphic): ${String(p.caption || '').slice(0, 800)}
+Caption (published under the post, not on the graphic): ${String(p.caption || '').slice(0, 800)}${e.slide != null && e.slide_count ? `
+This is slide ${e.slide + 1} of ${e.slide_count} of a carousel: change only this slide and keep it consistent with the rest of the set.` : ''}${e.parent_photo ? '' : '\nThis slide has no photo: don\'t add {{PHOTO}} unless you also describe a new photo in a ```photo block.'}
 ${history ? `\nEARLIER IN THIS CHAT:\n${history}\n` : ''}
 The image above is the current render. Current HTML:
 \`\`\`html
@@ -285,3 +286,140 @@ Return one line on what you fixed, then the full HTML in a \`\`\`html block.`;
 
 /** Problems worth an automatic fix after an edit: things colliding or falling off the canvas. */
 export const seriousProblems = (problems) => problems.filter((p) => p.includes('overlaps') || p.includes('leaves the canvas'));
+
+/* ---------- Carousels: 3–7 slides designed as one set ---------- */
+
+export const CAROUSEL_PLAN_SYSTEM = 'You are a senior social media strategist and art director planning an Instagram carousel for a client. Be concrete and brief.';
+
+export function carouselPlanText({ ctx, photoCount, maxAi, min = 3, max = 7 }) {
+  const c = ctx.client; const p = ctx.post;
+  return `CLIENT: ${c.name}
+BRAND NOTES:
+${c.brand_text || '(none)'}
+STYLE GUIDE (excerpt):
+${String(ctx.style.guide || '(none)').slice(0, 3500)}
+${ctx.rules.avoid ? `NEVER mention or claim: ${ctx.rules.avoid}\n` : ''}
+POST
+Type: ${p.post_type || '-'} · Topic: ${p.topic || '-'}
+Working headline: ${p.headline || '-'}
+Caption (published under the post, NOT on the slides): ${String(p.caption || '-').slice(0, 1500)}
+Art direction note: ${p.visual_notes || '-'}
+
+PHOTOS: ${photoCount ? `the ${photoCount} image${photoCount === 1 ? '' : 's'} above are the client's photos for this post, numbered 1–${photoCount} in order.` : 'none.'}
+${maxAi ? `You may ask for up to ${maxAi} new AI photo${maxAi === 1 ? '' : 's'} where a slide truly needs one and none of the client's photos fit.` : 'No new photos can be made: use the client\'s photos or design text-only slides.'}
+
+Plan a carousel of ${min}–${max} slides; use as few as tell the story well. Slide 1 is the cover: a scroll-stopping hook. Middle slides each make one point. The last slide is a clear call to action or a takeaway.
+For each slide give: role ("cover", "content" or "cta"), the on-slide copy (headline ≤ 8 words, body ≤ 25 words or "" for none), and its photo: a client photo number, "ai" (with ai_prompt: a b-roll photo description, no text, logos or watermarks), or null for a text-only slide (brand colors and type). Use each client photo at most once and put the strongest one on the cover. Text-only slides are good for lists, tips and quotes.
+Return JSON only: {"reason": "one line on the story", "slides": [{"role": "cover", "headline": "...", "body": "...", "photo": 1 | "ai" | null, "ai_prompt": "..."}]}`;
+}
+
+/** Make a model's carousel plan safe to follow: slide count, photo numbers and AI photo limits. */
+export function cleanCarouselPlan(raw, { photoCount = 0, maxAi = 0, min = 3, max = 7 } = {}) {
+  const list = Array.isArray(raw?.slides) ? raw.slides : [];
+  const used = new Set();
+  let ai = 0;
+  const slides = list.slice(0, max).map((s, i) => {
+    let photo = null;
+    const n = Number(s?.photo);
+    if (Number.isInteger(n) && n >= 1 && n <= photoCount && !used.has(n)) { photo = n; used.add(n); }
+    else if (s?.photo === 'ai' && ai < maxAi && String(s.ai_prompt || '').trim()) { photo = 'ai'; ai += 1; }
+    return {
+      role: i === 0 ? 'cover' : ['content', 'cta'].includes(s?.role) ? s.role : 'content',
+      headline: String(s?.headline || '').trim().slice(0, 120),
+      body: String(s?.body || '').trim().slice(0, 300),
+      photo,
+      ai_prompt: photo === 'ai' ? String(s.ai_prompt).trim().slice(0, 1500) : '',
+    };
+  }).filter((s) => s.headline || s.body);
+  while (slides.length < min) slides.push({ role: slides.length === 0 ? 'cover' : 'content', headline: '', body: '', photo: null, ai_prompt: '' });
+  // A client photo nobody used goes on the cover if the cover has none.
+  if (slides[0].photo === null && photoCount) {
+    const free = Array.from({ length: photoCount }, (_, i) => i + 1).find((x) => !used.has(x));
+    if (free) slides[0].photo = free;
+  }
+  return { reason: String(raw?.reason || '').slice(0, 300), slides };
+}
+
+/** Keep the cover and the last slide when there's only room for fewer slides. */
+export function trimSlides(slides, n) {
+  if (slides.length <= n) return slides;
+  return [...slides.slice(0, n - 1), slides[slides.length - 1]];
+}
+
+export function carouselSystem({ fonts, roles = '', count }) {
+  return `${designSystem({ fonts, roles })}
+
+This is a carousel of ${count} slides that people swipe through. Design them as one set: the same grid, margins, type sizes, colors and logo position on every slide, so it reads as one story; vary the composition only where it helps.
+- Each slide is its own complete HTML document with the same ${W}×${H} canvas rules.
+- {{PHOTO}} on a slide means that slide's own photo. Slides marked "no photo" must not use {{PHOTO}}: use brand colors, shapes and type.
+- The logo on the cover and the last slide; on middle slides it may be small or left out, consistently.
+- A subtle swipe cue on the cover (an arrow or "Swipe") and small slide numbers are welcome if they suit the style.
+Answer with one line of rationale, then every slide in order, each in its own block that starts with \`\`\`html slide-1, \`\`\`html slide-2 and so on.`;
+}
+
+export function carouselBrief({ ctx, plan, hasRefs, layout, photos }) {
+  const c = ctx.client; const p = ctx.post;
+  const website = String(c.website || '').replace(/^https?:\/\//, '').replace(/\/$/, '');
+  const slides = plan.slides.map((s, i) => {
+    const ph = photos[i];
+    const photo = !ph ? 'no photo' : `photo: image "slide ${i + 1} photo" above${ph.own ? ` (the client's own photo${ph.width ? `, ${ph.width}×${ph.height}` : ''}: crop, zoom and position it well, never cut through the subject)` : ' (AI photo)'}`;
+    return `Slide ${i + 1} (${s.role}) · ${photo}\n  Headline: ${s.headline || '-'}\n  Body: ${s.body || '-'}`;
+  }).join('\n');
+  return `CLIENT: ${c.name}
+WEBSITE for any call to action: ${website || '(none: leave out the website)'}
+BRAND COLORS: ${(c.colors || []).map((x) => `${x.name || ''} ${x.hex}`.trim()).join(', ') || '(see style guide)'}
+BRAND NOTES:
+${c.brand_text || '(none)'}
+
+CLIENT STYLE GUIDE:
+${ctx.style.guide || '(No style guide yet. Design in a clean, professional style that suits the brand notes and colors.)'}
+${ctx.rules.avoid ? `\nNEVER mention or claim: ${ctx.rules.avoid}` : ''}
+
+${hasRefs ? 'The first images are the client\'s real recent posts: match this look and quality bar. ' : ''}Then come the photos for the slides, labelled.
+
+POST: ${p.topic || p.headline || '-'} (${p.post_type || 'post'})
+Art direction note: ${p.visual_notes || '-'}
+Story: ${plan.reason || '-'}
+
+SLIDES
+${slides}
+
+Use photos with <img src="{{PHOTO}}" data-photo> in a box with overflow:hidden and object-fit:cover. You may tighten the copy to fit the client's voice.
+LOOK: ${layout}`;
+}
+
+/** Slide HTML blocks from a model reply: "```html slide-2" → index 1. Unlabelled blocks fill in order. */
+export function extractSlides(text) {
+  const out = [];
+  const re = /```html(?:[ \t]+slide[- ]?(\d+))?[^\n]*\n([\s\S]*?)```/gi;
+  let m; let next = 0;
+  while ((m = re.exec(String(text || '')))) {
+    const i = m[1] ? Number(m[1]) - 1 : next;
+    if (i >= 0 && i < 10) out[i] = m[2].trim();
+    next = i + 1;
+  }
+  return out;
+}
+
+export function carouselCritiqueText({ ctx, problems, hasRefs }) {
+  return `Above are the ${problems.length} slides of a carousel (each ${W}×${H}, labelled) for: "${ctx.post.topic || ctx.post.headline}".${hasRefs ? ' The first images are the client\'s real posts.' : ''}
+Measured layout problems per slide (computed, treat as real): ${JSON.stringify(problems.map((p, i) => ({ slide: i + 1, problems: p })))}.
+
+Judge it as a finished carousel: does the cover stop the scroll, does each slide read at phone size, do the slides look like one consistent set, is the story clear, is there a clear ending, contrast, collisions, anything clipped or broken, copy quality.
+Return JSON only: {"score": 1-10, "verdict": "ship" | "revise", "slides": [{"slide": 1, "issues": ["specific, actionable"]}]}. List only slides with issues. 9+ only if you would send it to the client as is.`;
+}
+
+export function carouselReviseText({ review, problems, htmls }) {
+  const fix = new Set([...(review.slides || []).map((s) => Number(s.slide) - 1), ...problems.map((p, i) => (p.some((x) => x.includes('overlaps') || x.includes('leaves the canvas')) ? i : -1))]);
+  const list = [...fix].filter((i) => i >= 0 && i < htmls.length).sort((a, b) => a - b);
+  return {
+    slides: list,
+    text: `These are the renders of the slides to fix (labelled). The art director's review: ${JSON.stringify(review)}
+Measured problems: ${JSON.stringify(list.map((i) => ({ slide: i + 1, problems: problems[i] })))}
+
+Fix every issue on these slides, keep the set consistent and keep what works. Overlaps and safe-margin problems are mandatory fixes: shorten or shrink text rather than crowding.
+${list.map((i) => `Current slide ${i + 1}:\n\`\`\`html slide-${i + 1}\n${htmls[i]}\n\`\`\``).join('\n')}
+
+Return one line on what you changed, then only the fixed slides, each in a block that starts with \`\`\`html slide-N.`,
+  };
+}

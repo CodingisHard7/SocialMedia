@@ -13,7 +13,8 @@ import puppeteer from '@cloudflare/puppeteer';
 import { mediaKey } from '../media.js';
 import { generatePhoto, imagePart, toBase64, visionChat } from './ai.js';
 import {
-  better, buildDocument, CRITIQUE_SYSTEM, fontFaceCss, critiqueText, designBrief, designFonts, designSystem, EDIT_SYSTEM, editText, extractHtml, extractJson,
+  better, buildDocument, carouselBrief, carouselCritiqueText, CAROUSEL_PLAN_SYSTEM, carouselPlanText, carouselReviseText, carouselSystem,
+  cleanCarouselPlan, CRITIQUE_SYSTEM, extractSlides, trimSlides, fontFaceCss, critiqueText, designBrief, designFonts, designSystem, EDIT_SYSTEM, editText, extractHtml, extractJson,
   fixText, GUIDE_SYSTEM, guideText, H, layoutFor, layoutProblems, parseEdit, PHOTO_PROMPT_SYSTEM, photoPromptText, rationaleOf, reviseText,
   seriousProblems, W,
 } from './shape.js';
@@ -86,28 +87,46 @@ async function uploadedFaces(env, uploads) {
   return fontFaceCss(faces);
 }
 
-async function render(env, html, { photo, logo, fonts }) {
-  const [p, l, faces] = await Promise.all([bytesOf(env, photo), bytesOf(env, logo), uploadedFaces(env, fonts.uploads)]);
-  const doc = buildDocument(html, { PHOTO: `data:image/jpeg;base64,${toBase64(p)}`, LOGO: `data:image/png;base64,${toBase64(l)}` }, fonts.google, faces);
+// A 1×1 transparent pixel for slides without a photo, so a stray {{PHOTO}} never shows a broken image.
+const BLANK = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+
+/** Render designs to PNG (for the post) and JPEG (for the review) in one browser, and measure their layout. */
+async function renderMany(env, items, { logo, fonts }) {
+  const [l, faces] = await Promise.all([bytesOf(env, logo), uploadedFaces(env, fonts.uploads)]);
+  const logoSrc = `data:image/png;base64,${toBase64(l)}`;
   const browser = await puppeteer.launch(env.BROWSER);
   try {
-    const page = await browser.newPage();
-    await lockDown(page);
-    await page.setViewport({ width: W, height: H, deviceScaleFactor: 1 });
-    await page.setContent(doc, { waitUntil: 'networkidle0', timeout: 45000 });
-    await page.evaluate(async () => { await document.fonts.ready; });
-    const boxes = await page.evaluate(() => [...document.querySelectorAll('[data-role]')].map((el) => {
-      const range = document.createRange(); range.selectNodeContents(el);
-      const r = el.matches('img,svg') ? el.getBoundingClientRect() : range.getBoundingClientRect();
-      return { role: el.dataset.role, x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) };
-    }).filter((b) => b.w > 0 && b.h > 0));
-    const clip = { x: 0, y: 0, width: W, height: H };
-    const png = await page.screenshot({ type: 'png', clip });
-    const jpg = await page.screenshot({ type: 'jpeg', quality: 80, clip });
-    return { png: new Uint8Array(png), jpg: new Uint8Array(jpg), problems: layoutProblems(boxes) };
+    const out = [];
+    for (const item of items) {
+      const photo = item.photo ? `data:image/jpeg;base64,${toBase64(await bytesOf(env, item.photo))}` : BLANK;
+      const doc = buildDocument(item.html, { PHOTO: photo, LOGO: logoSrc }, fonts.google, faces);
+      const page = await browser.newPage();
+      try {
+        await lockDown(page);
+        await page.setViewport({ width: W, height: H, deviceScaleFactor: 1 });
+        await page.setContent(doc, { waitUntil: 'networkidle0', timeout: 45000 });
+        await page.evaluate(async () => { await document.fonts.ready; });
+        const boxes = await page.evaluate(() => [...document.querySelectorAll('[data-role]')].map((el) => {
+          const range = document.createRange(); range.selectNodeContents(el);
+          const r = el.matches('img,svg') ? el.getBoundingClientRect() : range.getBoundingClientRect();
+          return { role: el.dataset.role, x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) };
+        }).filter((b) => b.w > 0 && b.h > 0));
+        const clip = { x: 0, y: 0, width: W, height: H };
+        const png = await page.screenshot({ type: 'png', clip });
+        const jpg = await page.screenshot({ type: 'jpeg', quality: 80, clip });
+        out.push({ png: new Uint8Array(png), jpg: new Uint8Array(jpg), problems: layoutProblems(boxes) });
+      } finally {
+        await page.close().catch(() => {});
+      }
+    }
+    return out;
   } finally {
     await browser.close().catch(() => {});
   }
+}
+
+async function render(env, html, { photo, logo, fonts }) {
+  return (await renderMany(env, [{ html, photo }], { logo, fonts }))[0];
 }
 
 /** A screenshot of the client's website, plus the fonts and colors it uses. */
@@ -165,6 +184,7 @@ export class DesignFlow extends WorkflowEntrypoint {
   }
 
   async design(ctx, step, call) {
+    if (ctx.post.carousel) return this.carousel(ctx, step, call);
     const env = this.env;
     const tmp = (name) => `tmp/${ctx.run_id}/${name}`;
     const fonts = designFonts(ctx.client.fonts, ctx.style.guide);
@@ -281,6 +301,144 @@ export class DesignFlow extends WorkflowEntrypoint {
     return { png_key: pngKey, html: best.html, score: best.score, issues: best.issues, rationale: first.rationale, photo_key: photoKey, photo_ai: photoAi, photo_ok: best.photoOk };
   }
 
+  /**
+   * A carousel: plan 3–7 slides (the client's photos first, a few AI photos where needed, text-only
+   * slides where they fit), pay for the extra slides, design every slide in one go so they match,
+   * then review the whole set and fix the slides that need it.
+   */
+  async carousel(ctx, step, call) {
+    const env = this.env;
+    const tmp = (name) => `tmp/${ctx.run_id}/${name}`;
+    const fonts = designFonts(ctx.client.fonts, ctx.style.guide);
+    const own = ctx.photo_mode === 'own';
+    const use = (design, r, extra = {}) => this.usage(call, design, r, { feature: 'design_carousel', ...extra });
+
+    const prep = await step.do('prepare images', STEP, async () => {
+      await call('progress', { step: 'Getting the images ready' });
+      const refs = [];
+      for (const [i, key] of ctx.style.reference_keys.slice(0, 4).entries()) {
+        const obj = await env.MEDIA.get(key);
+        if (!obj) continue;
+        await env.MEDIA.put(tmp(`ref-${i}.jpg`), await shrink(env, obj.body, { width: 480 }));
+        refs.push(tmp(`ref-${i}.jpg`));
+      }
+      const logoObj = ctx.client.logo?.key && await env.MEDIA.get(ctx.client.logo.key);
+      if (!logoObj) throw new Error('The client\'s logo couldn\'t be read. Upload it again in Client settings → Brand.');
+      await env.MEDIA.put(tmp('logo.png'), await shrink(env, logoObj.body, { width: 800, height: 800, format: 'image/png' }));
+      const photos = [];
+      for (const key of ctx.post.photos) {
+        const obj = await env.MEDIA.get(key);
+        if (!obj) continue;
+        const original = new Uint8Array(await obj.arrayBuffer());
+        const n = photos.length;
+        const size = await env.IMAGES.info(new Response(original).body).then((i) => ({ width: i.width, height: i.height })).catch(() => ({}));
+        await env.MEDIA.put(tmp(`photo-${n}.jpg`), await shrink(env, original, { width: 1600, height: 1600, quality: 86 }));
+        await env.MEDIA.put(tmp(`photo-${n}-small.jpg`), await shrink(env, original, { width: 384 }));
+        photos.push({ key, full: tmp(`photo-${n}.jpg`), small: tmp(`photo-${n}-small.jpg`), own: true, ...size });
+      }
+      if (own && !photos.length) throw new Error('Those photos are gone. Pick them again.');
+      return { refs, photos };
+    });
+
+    const maxAi = own || !ctx.style.ai_photos ? 0 : Math.min(2, Math.max(1, 3 - prep.photos.length));
+    let plan = await step.do('plan', STEP, async () => {
+      const { design, image } = await call('access', { step: 'Planning the slides' });
+      const parts = [
+        ...(await Promise.all(prep.photos.map(async (ph, i) => [{ type: 'text', text: `Client photo ${i + 1}:` }, imagePart(await bytesOf(env, ph.small))]))).flat(),
+        { type: 'text', text: carouselPlanText({ ctx, photoCount: prep.photos.length, maxAi: image ? maxAi : 0, min: ctx.post.min_slides, max: ctx.post.max_slides }) },
+      ];
+      const r = await visionChat(design, { system: CAROUSEL_PLAN_SYSTEM, parts, maxTokens: 8000 });
+      await use(design, r, { first: true });
+      return cleanCarouselPlan(extractJson(r.text), { photoCount: prep.photos.length, maxAi: image ? maxAi : 0, min: ctx.post.min_slides, max: ctx.post.max_slides });
+    });
+
+    // Slides beyond the 3 paid up front cost extra; trim to what the user's credits cover.
+    const allowed = await step.do('charge slides', STEP, async () => (await call('charge', { slides: plan.slides.length })).slides);
+    plan = { ...plan, slides: trimSlides(plan.slides, allowed) };
+
+    // Each slide's photo: a client photo, a new AI photo, or none.
+    const slidePhotos = [];
+    for (const [i, s] of plan.slides.entries()) {
+      if (typeof s.photo === 'number') { slidePhotos.push(prep.photos[s.photo - 1]); continue; }
+      if (s.photo !== 'ai') { slidePhotos.push(null); continue; }
+      const made = await step.do(`make photo ${i + 1}`, STEP, async () => {
+        const { image } = await call('access', { step: `Making a photo for slide ${i + 1}` });
+        if (!image) return null;
+        const photo = await generatePhoto(image, s.ai_prompt);
+        await call('usage', { provider: image.provider, model: image.model, input: 0, output: 0, images: 1, feature: 'design_carousel' });
+        const key = await putFinal(env, call, ctx, photo.bytes, photo.mime === 'image/png' ? 'image/png' : 'image/jpeg', 'ai-photo');
+        await env.MEDIA.put(tmp(`ai-${i}.jpg`), await shrink(env, photo.bytes, { width: 1600, height: 1600, quality: 86 }));
+        await env.MEDIA.put(tmp(`ai-${i}-small.jpg`), await shrink(env, photo.bytes, { width: 384 }));
+        return { key, full: tmp(`ai-${i}.jpg`), small: tmp(`ai-${i}-small.jpg`), own: false };
+      }).catch(() => null);
+      slidePhotos.push(made);
+    }
+
+    const refParts = async (n) => Promise.all(prep.refs.slice(0, n).map(async (k) => imagePart(await bytesOf(env, k))));
+    const system = carouselSystem({ fonts: fonts.families, roles: fonts.roles, count: plan.slides.length });
+    const first = await step.do('design', STEP, async () => {
+      const { design } = await call('access', { step: `Designing ${plan.slides.length} slides` });
+      const photoParts = (await Promise.all(slidePhotos.map(async (ph, i) => (ph ? [{ type: 'text', text: `Slide ${i + 1} photo:` }, imagePart(await bytesOf(env, ph.small))] : [])))).flat();
+      const parts = [...await refParts(4), ...photoParts, { type: 'text', text: carouselBrief({ ctx, plan, hasRefs: prep.refs.length > 0, layout: layoutFor(ctx.attempt), photos: slidePhotos }) }];
+      const r = await visionChat(design, { system, parts, maxTokens: 64000 });
+      await use(design, r);
+      const htmls = extractSlides(r.text);
+      if (htmls.filter(Boolean).length < plan.slides.length) throw new Error('The designer didn\'t return every slide. Please try again.');
+      return { htmls: htmls.slice(0, plan.slides.length), rationale: rationaleOf(r.text) };
+    });
+
+    let htmls = first.htmls;
+    let best = null;
+    for (let round = 1; round <= 2; round++) {
+      const shot = await step.do(`render ${round}`, STEP, async () => {
+        await call('progress', { step: round === 1 ? 'Rendering the slides' : 'Rendering the changes' });
+        const rs = await renderMany(env, htmls.map((html, i) => ({ html, photo: slidePhotos[i]?.full || null })), { logo: tmp('logo.png'), fonts });
+        const out = { pngs: [], jpgs: [], problems: [] };
+        for (const [i, r] of rs.entries()) {
+          await env.MEDIA.put(tmp(`r${round}-${i}.png`), r.png);
+          await env.MEDIA.put(tmp(`r${round}-${i}.jpg`), await shrink(env, r.jpg, { width: 540, quality: 80 }));
+          out.pngs.push(tmp(`r${round}-${i}.png`)); out.jpgs.push(tmp(`r${round}-${i}.jpg`)); out.problems.push(r.problems);
+        }
+        return out;
+      });
+      const slideParts = async (list) => (await Promise.all(list.map(async (i) => [{ type: 'text', text: `Slide ${i + 1}:` }, imagePart(await bytesOf(env, shot.jpgs[i]))]))).flat();
+      const review = await step.do(`review ${round}`, STEP, async () => {
+        const { design } = await call('access', { step: round === 1 ? 'Reviewing the slides' : 'Reviewing the changes' });
+        const parts = [...await refParts(2), ...await slideParts(htmls.map((_, i) => i)), { type: 'text', text: carouselCritiqueText({ ctx, problems: shot.problems, hasRefs: prep.refs.length > 0 }) }];
+        const r = await visionChat(design, { system: CRITIQUE_SYSTEM, parts, maxTokens: 6000 });
+        await use(design, r);
+        const j = extractJson(r.text);
+        const slides = (Array.isArray(j.slides) ? j.slides : []).map((x) => ({ slide: Number(x.slide) || 0, issues: (Array.isArray(x.issues) ? x.issues : []).map(String).slice(0, 6) })).filter((x) => x.slide >= 1 && x.issues.length);
+        return { score: Number(j.score) || 0, verdict: j.verdict === 'ship' ? 'ship' : 'revise', slides };
+      });
+      const overlaps = shot.problems.flat().filter((p) => p.includes('overlaps')).length;
+      const score = Math.max(0, review.score - Math.min(3, overlaps));
+      best = better(best, { htmls, pngs: shot.pngs, score, issues: review.slides.flatMap((x) => x.issues.map((t) => `Slide ${x.slide}: ${t}`)).slice(0, 12) });
+      if (((review.verdict === 'ship' || review.score >= 9) && !overlaps) || round === 2) break;
+      const todo = carouselReviseText({ review, problems: shot.problems, htmls });
+      if (!todo.slides.length) break;
+      htmls = await step.do(`revise ${round}`, STEP, async () => {
+        const { design } = await call('access', { step: 'Improving the slides' });
+        const parts = [...await slideParts(todo.slides), { type: 'text', text: todo.text }];
+        const r = await visionChat(design, { system, parts, maxTokens: 48000 });
+        await use(design, r);
+        const fixed = extractSlides(r.text);
+        return htmls.map((h, i) => (todo.slides.includes(i) && fixed[i] ? fixed[i] : h));
+      });
+    }
+
+    const slides = await step.do('save slides', STEP, async () => {
+      await call('progress', { step: 'Saving the slides' });
+      const out = [];
+      for (const [i, png] of best.pngs.entries()) {
+        const key = await putFinal(env, call, ctx, await bytesOf(env, png), 'image/png', `slide-${i + 1}.png`);
+        out.push({ png_key: key, photo_key: slidePhotos[i]?.key || null, photo_ai: Boolean(slidePhotos[i] && !slidePhotos[i].own) });
+      }
+      return out;
+    });
+    return { slides, slide_html: best.htmls, score: best.score, issues: best.issues, rationale: first.rationale || plan.reason, photo_ok: true };
+  }
+
   /** Edit tab: the user's own changes. No AI: render and save. */
   async manual(ctx, step, call) {
     const env = this.env;
@@ -291,13 +449,14 @@ export class DesignFlow extends WorkflowEntrypoint {
       const logoObj = ctx.client.logo?.key && await env.MEDIA.get(ctx.client.logo.key);
       if (!logoObj) throw new Error('The client\'s logo couldn\'t be read. Upload it again in Client settings → Brand.');
       await env.MEDIA.put(tmp('logo.png'), await shrink(env, logoObj.body, { width: 800, height: 800, format: 'image/png' }));
+      if (!e.parent_photo) return false;
       const photo = await env.MEDIA.get(e.parent_photo);
       if (!photo) throw new Error('That photo is gone. Pick another one.');
       await env.MEDIA.put(tmp('photo.jpg'), await shrink(env, new Uint8Array(await photo.arrayBuffer()), { width: 1600, height: 1600, quality: 86 }));
       return true;
     });
     const pngKey = await step.do('render', STEP, async () => {
-      const r = await render(env, e.parent_html, { photo: tmp('photo.jpg'), logo: tmp('logo.png'), fonts });
+      const r = await render(env, e.parent_html, { photo: e.parent_photo ? tmp('photo.jpg') : null, logo: tmp('logo.png'), fonts });
       return putFinal(env, call, ctx, r.png, 'image/png', 'design.png');
     });
     return { reply: 'Saved your changes.', html: e.parent_html, png_key: pngKey, photo_key: e.parent_photo, photo_ai: e.parent_photo_ai };
@@ -316,9 +475,8 @@ export class DesignFlow extends WorkflowEntrypoint {
       if (!logoObj) throw new Error('The client\'s logo couldn\'t be read. Upload it again in Client settings → Brand.');
       await env.MEDIA.put(tmp('logo.png'), await shrink(env, logoObj.body, { width: 800, height: 800, format: 'image/png' }));
       const photo = e.parent_photo && await env.MEDIA.get(e.parent_photo);
-      if (!photo) throw new Error('The photo in this design is gone. Try a new design instead.');
-      const original = new Uint8Array(await photo.arrayBuffer());
-      await env.MEDIA.put(tmp('photo.jpg'), await shrink(env, original, { width: 1600, height: 1600, quality: 86 }));
+      if (e.parent_photo && !photo) throw new Error('The photo in this design is gone. Try a new design instead.');
+      if (photo) await env.MEDIA.put(tmp('photo.jpg'), await shrink(env, new Uint8Array(await photo.arrayBuffer()), { width: 1600, height: 1600, quality: 86 }));
       const current = e.parent_png && await env.MEDIA.get(e.parent_png);
       if (current) await env.MEDIA.put(tmp('current.jpg'), await shrink(env, current.body, { width: 720 }));
       return true;
@@ -352,7 +510,7 @@ export class DesignFlow extends WorkflowEntrypoint {
     let html = answer.html;
     let shot = await step.do('render 1', STEP, async () => {
       await call('progress', { step: 'Checking the layout' });
-      const r = await render(env, html, { photo: tmp('photo.jpg'), logo: tmp('logo.png'), fonts });
+      const r = await render(env, html, { photo: photoKey ? tmp('photo.jpg') : null, logo: tmp('logo.png'), fonts });
       await env.MEDIA.put(tmp('r1.png'), r.png);
       await env.MEDIA.put(tmp('r1.jpg'), r.jpg);
       return { png: tmp('r1.png'), jpg: tmp('r1.jpg'), problems: r.problems };
@@ -368,7 +526,7 @@ export class DesignFlow extends WorkflowEntrypoint {
       });
       if (fixed) {
         const again = await step.do('render 2', STEP, async () => {
-          const r = await render(env, fixed, { photo: tmp('photo.jpg'), logo: tmp('logo.png'), fonts });
+          const r = await render(env, fixed, { photo: photoKey ? tmp('photo.jpg') : null, logo: tmp('logo.png'), fonts });
           await env.MEDIA.put(tmp('r2.png'), r.png);
           return { png: tmp('r2.png'), problems: r.problems };
         });

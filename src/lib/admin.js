@@ -5,7 +5,7 @@ export const DEFAULT_PRICES = {
   google: { model: 'gemini-2.5-flash', input: 0.3, output: 2.5 },
 };
 
-export const FEATURE_LABEL = { plan_month: 'Plan month', write_post: 'Write post', design: 'Design a post', design_edit: 'Chat edit', design_manual: 'Hand edit', style_guide: 'Style guide', style_fonts: 'Style guide fonts', admin_test: 'Admin test' };
+export const FEATURE_LABEL = { plan_month: 'Plan month', write_post: 'Write post', design: 'Design a post', design_edit: 'Chat edit', design_manual: 'Hand edit', design_carousel: 'Design a carousel', style_guide: 'Style guide', style_fonts: 'Style guide fonts', admin_test: 'Admin test' };
 
 export const DESIGN_DEFAULTS = { openai: { model: 'gpt-5.5', image: 'gpt-image-2' }, anthropic: { model: 'claude-sonnet-4-5', image: '' }, google: { model: 'gemini-2.5-pro', image: 'gemini-2.5-flash-image' } };
 

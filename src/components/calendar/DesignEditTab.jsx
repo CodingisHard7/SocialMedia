@@ -15,7 +15,7 @@ import { cn } from '@/lib/utils';
 
 /** All the state for hand edits on one version. */
 export function useHandEdit({ version, client, post, versions }) {
-  const { data: html = '', isLoading } = useQuery({ queryKey: ['design-html', version?.id], queryFn: () => backend.design.html(version.id), enabled: Boolean(version?.id), staleTime: Infinity });
+  const { data: html = '', isLoading } = useQuery({ queryKey: ['design-html', version?.id], queryFn: () => (version.loadHtml ? version.loadHtml() : backend.design.html(version.id)), enabled: Boolean(version?.id), staleTime: Infinity });
   const [edits, setEdits] = useState({});
   const [photo, setPhoto] = useState(version?.photo_key || null);
   const [selected, setSelected] = useState(null);
@@ -52,7 +52,7 @@ export function useHandEdit({ version, client, post, versions }) {
     (d.fonts?.ready || Promise.resolve()).then(read).catch(read);
   }, []);
 
-  return { html, isLoading, edits, update, photo, setPhoto, photos, selected, setSelected, items, measure, doc, edited, reset, changed, originals: originals.current, brand };
+  return { html, isLoading, edits, update, photo, setPhoto, photos, hasPhoto: html.includes('{{PHOTO}}'), selected, setSelected, items, measure, doc, edited, reset, changed, originals: originals.current, brand };
 }
 
 /** The live preview, with tap targets over each editable part. */
@@ -186,7 +186,7 @@ export function EditPanel({ edit, saving, onSave }) {
           </div>
         )}
 
-        {edit.photos.length > 1 && (
+        {edit.hasPhoto && edit.photos.length > 1 && (
           <div className="space-y-1">
             <span className="text-xs font-medium text-muted-foreground">Photo</span>
             <div className="flex gap-2 overflow-x-auto pb-1">

@@ -9,7 +9,7 @@ function elapsed(from, now) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
-export default function DesignLoading({ run }) {
+export default function DesignLoading({ run, carousel = false }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
   const step = run.step && run.step !== 'Starting' ? run.step : 'Starting';
@@ -29,7 +29,7 @@ export default function DesignLoading({ run }) {
       {run.kind === 'design' && <div className="relative flex gap-1" aria-hidden="true">
         {STEPS.map((s, i) => <span key={s} className={`h-1.5 w-5 rounded-full ${i <= at ? 'bg-primary' : 'bg-primary/15'}`} />)}
       </div>}
-      <p className="relative text-xs tabular-nums text-muted-foreground">{elapsed(run.created_at, now)} · usually {run.kind === 'edit' ? 'about a minute' : run.kind === 'manual' ? 'a few seconds' : '3–6 minutes'}</p>
+      <p className="relative text-xs tabular-nums text-muted-foreground">{elapsed(run.created_at, now)} · usually {run.kind === 'edit' ? 'about a minute' : run.kind === 'manual' ? 'a few seconds' : carousel ? '5–10 minutes' : '3–6 minutes'}</p>
       <p className="relative text-xs text-muted-foreground">You can keep editing or close this window.</p>
     </div>
   );

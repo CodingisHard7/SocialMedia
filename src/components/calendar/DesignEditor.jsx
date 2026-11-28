@@ -9,7 +9,7 @@ import { ArrowUp, Check, Loader2, MessageSquare, SlidersHorizontal, Sparkles, X 
 import { backend } from '@/api/backend';
 import { useEntitlement } from '@/hooks/useEntitlement';
 import { Button } from '@/components/ui/button';
-import { designVersions, EDIT_CREDITS, editThread, withDesign } from '@/lib/design';
+import { designInUse, designVersions, EDIT_CREDITS, editThread, slidesOf, withDesign } from '@/lib/design';
 import { mediaUrl } from '@/lib/media';
 import { cn } from '@/lib/utils';
 import ImageViewer from './ImageViewer';
@@ -40,25 +40,34 @@ export default function DesignEditor({ open, onOpenChange, clientId, post, form,
   const [error, setError] = useState('');
   const [waitingFor, setWaitingFor] = useState(null);
   const [viewing, setViewing] = useState(false);
+  const [slide, setSlide] = useState(0);
   const endRef = useRef(null);
   useEffect(() => { if (open) { setCurrentId(startId); setError(''); } }, [open, startId]);
 
   const { list, number } = useMemo(() => designVersions(runs), [runs]);
   const current = list.find((r) => r.id === currentId) || list[list.length - 1];
+  // A carousel is changed one slide at a time; everything below works on the selected slide.
+  const slides = slidesOf(current);
+  const isCarousel = Array.isArray(current?.slides) && slides.length > 1;
+  const at = Math.min(slide, Math.max(0, slides.length - 1));
+  const view = useMemo(() => (current && isCarousel
+    ? { ...current, id: `${current.id}:${at}`, png_key: slides[at].png_key, photo_key: slides[at].photo_key, loadHtml: () => backend.design.slideHtml(current.id, at) }
+    : current), [current, isCarousel, at]); // eslint-disable-line react-hooks/exhaustive-deps
+  const slideName = isCarousel ? `slide ${at + 1} of version ${number.get(current.id)}` : `version ${current ? number.get(current.id) : ''}`;
   const thread = useMemo(() => editThread(runs, current?.id), [runs, current?.id]);
   const running = runs.find((r) => r.status === 'running');
   const { data: client } = useQuery({ queryKey: ['client', clientId], queryFn: () => backend.clients.get(clientId), enabled: open });
-  const edit = useHandEdit({ version: current, client, post, versions: list });
+  const edit = useHandEdit({ version: view, client, post, versions: list });
 
   // When my edit finishes with a new version, show it.
   useEffect(() => {
     const done = waitingFor && runs.find((r) => r.id === waitingFor && r.status !== 'running');
-    if (done) { if (done.png_key) setCurrentId(done.id); setWaitingFor(null); }
+    if (done) { if (done.png_key) { setCurrentId(done.id); if (done.slide_index != null) setSlide(done.slide_index); } setWaitingFor(null); }
   }, [runs, waitingFor]);
   useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }); }, [thread.length, running?.step, tab]);
 
   const send = useMutation({
-    mutationFn: (instruction) => backend.design.start({ kind: 'edit', clientId, postId: post.id, parentId: current.id, instruction }),
+    mutationFn: (instruction) => backend.design.start({ kind: 'edit', clientId, postId: post.id, parentId: current.id, instruction, slide: isCarousel ? at : undefined }),
     onMutate: () => setError(''),
     onSuccess: (run) => {
       setText(''); setWaitingFor(run.id);
@@ -69,7 +78,7 @@ export default function DesignEditor({ open, onOpenChange, clientId, post, form,
     onError: (err) => setError(err.message),
   });
   const saveManual = useMutation({
-    mutationFn: ({ html, photoKey }) => backend.design.start({ kind: 'manual', clientId, postId: post.id, parentId: current.id, html, photoKey }),
+    mutationFn: ({ html, photoKey }) => backend.design.start({ kind: 'manual', clientId, postId: post.id, parentId: current.id, html, photoKey, slide: isCarousel ? at : undefined }),
     onMutate: () => setError(''),
     onSuccess: (run) => {
       setWaitingFor(run.id);
@@ -80,7 +89,7 @@ export default function DesignEditor({ open, onOpenChange, clientId, post, form,
   });
   const submit = (value = text) => { const v = value.trim(); if (v && current && !running && !send.isPending) send.mutate(v); };
 
-  const inUse = current && form.media.some((m) => m.key === current.png_key);
+  const inUse = current && designInUse(form.media, current);
   const cost = entitlement?.admin_unlimited ? '' : `${EDIT_CREDITS} credits per change · `;
 
   return (
@@ -107,7 +116,7 @@ export default function DesignEditor({ open, onOpenChange, clientId, post, form,
                 <div className="mx-auto h-[34dvh] sm:h-auto sm:w-full" style={{ aspectRatio: '4 / 5' }}><EditPreview edit={edit} /></div>
               ) : current && (
                 <button type="button" onClick={() => setViewing(true)} aria-label="View full screen" className="relative mx-auto block h-[34dvh] sm:h-auto sm:w-full" style={{ aspectRatio: '4 / 5' }}>
-                  <img src={mediaUrl(current.png_key)} alt={`Design version ${number.get(current.id)}`} className="h-full w-full rounded-lg border bg-muted object-contain" />
+                  <img src={mediaUrl(view.png_key)} alt={`Design ${slideName}`} className="h-full w-full rounded-lg border bg-muted object-contain" />
                   {running && (
                     <span className="absolute inset-0 flex flex-col items-center justify-center gap-2 rounded-lg bg-background/75 text-sm font-medium backdrop-blur-[2px]" role="status">
                       <Loader2 className="h-6 w-6 animate-spin text-primary" aria-hidden="true" />{running.step || 'Working'}…
@@ -121,6 +130,17 @@ export default function DesignEditor({ open, onOpenChange, clientId, post, form,
                     <button key={r.id} type="button" role="radio" aria-checked={r.id === current?.id} onClick={() => setCurrentId(r.id)}
                       className={cn('h-8 min-w-8 shrink-0 rounded-full border px-2 text-xs tabular-nums', r.id === current?.id ? 'border-primary bg-primary text-primary-foreground' : 'bg-background')}>
                       {number.get(r.id)}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {isCarousel && (
+                <div className="mt-2 flex justify-center gap-1.5 overflow-x-auto pb-0.5" role="radiogroup" aria-label="Slides">
+                  {slides.map((s, i) => (
+                    <button key={s.png_key} type="button" role="radio" aria-checked={i === at} aria-label={`Slide ${i + 1}`} onClick={() => setSlide(i)}
+                      className={cn('relative h-12 w-10 shrink-0 overflow-hidden rounded-md border-2', i === at ? 'border-primary' : 'border-transparent opacity-70')}>
+                      <img src={mediaUrl(s.png_key)} alt="" className="h-full w-full object-cover" />
+                      <span className="absolute bottom-0 right-0 rounded-tl bg-black/60 px-1 text-[9px] text-white">{i + 1}</span>
                     </button>
                   ))}
                 </div>
@@ -143,7 +163,7 @@ export default function DesignEditor({ open, onOpenChange, clientId, post, form,
                   <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3" aria-live="polite">
                     {thread.length === 0 && (
                       <div className="space-y-3 py-2">
-                        <p className="text-sm text-muted-foreground">Tell me what to change on version {current ? number.get(current.id) : ''}. I&apos;ll keep everything else and stay on brand. Every change is saved as a new version.</p>
+                        <p className="text-sm text-muted-foreground">Tell me what to change on {slideName}. I&apos;ll keep everything else and stay on brand. Every change is saved as a new version.</p>
                         <div className="flex flex-wrap gap-2">
                           {SUGGESTIONS.map((sug) => (
                             <button key={sug} type="button" onClick={() => setText(sug)} className="min-h-9 rounded-full border bg-background px-3 text-sm hover:bg-muted">{sug}</button>
@@ -157,7 +177,7 @@ export default function DesignEditor({ open, onOpenChange, clientId, post, form,
                       </p>
                     ) : (
                       <div key={r.id} className="space-y-2">
-                        <Bubble mine>{r.instruction}</Bubble>
+                        <Bubble mine>{r.slide_index != null && <span className="mb-0.5 block text-[11px] opacity-80">Slide {r.slide_index + 1}</span>}{r.instruction}</Bubble>
                         {r.status === 'running' ? (
                           <Bubble><span className="flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />{r.step || 'Working'}…</span></Bubble>
                         ) : (
@@ -179,7 +199,7 @@ export default function DesignEditor({ open, onOpenChange, clientId, post, form,
                     <div className="flex items-end gap-2">
                       <textarea value={text} onChange={(e) => setText(e.target.value)} rows={1} maxLength={1000} aria-label="Ask for a change"
                         onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && window.matchMedia('(pointer: fine)').matches) { e.preventDefault(); submit(); } }}
-                        placeholder={running ? 'Working on the last change…' : `Change version ${current ? number.get(current.id) : ''}…`}
+                        placeholder={running ? 'Working on the last change…' : `Change ${slideName}…`}
                         className="max-h-32 min-h-11 flex-1 resize-none rounded-2xl border bg-background px-3.5 py-2.5 text-base outline-none focus:ring-2 focus:ring-ring" />
                       <Button type="submit" size="icon" className="h-11 w-11 shrink-0 rounded-full" aria-label="Send" disabled={!text.trim() || !!running || send.isPending || !current}>
                         {send.isPending ? <Loader2 className="h-5 w-5 animate-spin" /> : <ArrowUp className="h-5 w-5" />}
@@ -198,7 +218,7 @@ export default function DesignEditor({ open, onOpenChange, clientId, post, form,
               )}
             </div>
           </div>
-          {current && <ImageViewer src={mediaUrl(current.png_key)} alt={`Design version ${number.get(current.id)}`} open={viewing} onOpenChange={setViewing} />}
+          {current && <ImageViewer srcs={slides.map((s) => mediaUrl(s.png_key))} start={at} alt={`Design version ${number.get(current.id)}`} open={viewing} onOpenChange={setViewing} />}
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>

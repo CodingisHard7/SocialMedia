@@ -70,3 +70,30 @@ describe('photoFraming', () => {
     expect(t).toContain('data-photo');
   });
 });
+
+describe('carousels', () => {
+  it('cleans a plan: photo numbers, AI limit, at least 3 slides', async () => {
+    const { cleanCarouselPlan } = await import('./shape.js');
+    const plan = cleanCarouselPlan({ slides: [
+      { role: 'cover', headline: 'Fold it right', photo: 'ai', ai_prompt: 'a slice' },
+      { headline: 'Step 1', photo: 1 }, { headline: 'Step 2', photo: 1 }, { headline: 'Step 3', photo: 'ai', ai_prompt: 'x' },
+    ] }, { photoCount: 2, maxAi: 1 });
+    expect(plan.slides).toHaveLength(4);
+    expect(plan.slides.map((s) => s.photo)).toEqual(['ai', 1, null, null]);
+    expect(cleanCarouselPlan({ slides: [{ headline: 'Only one' }] }).slides).toHaveLength(3);
+  });
+  it('puts an unused client photo on a cover without one', async () => {
+    const { cleanCarouselPlan } = await import('./shape.js');
+    expect(cleanCarouselPlan({ slides: [{ headline: 'a' }, { headline: 'b' }, { headline: 'c' }] }, { photoCount: 1 }).slides[0].photo).toBe(1);
+  });
+  it('keeps the cover and the ending when trimming', async () => {
+    const { trimSlides } = await import('./shape.js');
+    expect(trimSlides([1, 2, 3, 4, 5, 6], 4)).toEqual([1, 2, 3, 6]);
+  });
+  it('reads labelled slide blocks', async () => {
+    const { extractSlides } = await import('./shape.js');
+    const s = extractSlides('ok\n```html slide-2\n<b>two</b>\n```\n```html slide-1\n<b>one</b>\n```');
+    expect(s).toEqual(['<b>one</b>', '<b>two</b>']);
+    expect(extractSlides('```html\n<a/>\n```\n```html\n<b/>\n```')).toEqual(['<a/>', '<b/>']);
+  });
+});

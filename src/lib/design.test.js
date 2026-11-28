@@ -47,3 +47,18 @@ describe('design versions and chat', () => {
     expect(editThread(runs, 'd1').map((r) => r.id)).toEqual([]);
   });
 });
+
+describe('carousel designs', () => {
+  const run = { png_key: 's1', slides: [{ png_key: 's1', photo_key: 'p1' }, { png_key: 's2', photo_key: null }, { png_key: 's3', photo_key: 'p2' }] };
+  it('puts every slide first and drops photos used on slides', async () => {
+    const { withDesign } = await import('./design');
+    const media = [{ key: 'old', design: true, mime: 'image/png' }, { key: 'p1', mime: 'image/jpeg' }, { key: 'p3', mime: 'image/jpeg' }];
+    expect(withDesign(media, run).map((m) => m.key)).toEqual(['s1', 's2', 's3', 'p3']);
+  });
+  it('knows when a carousel is in use', async () => {
+    const { designInUse, slidesOf } = await import('./design');
+    expect(designInUse([{ key: 's1' }, { key: 's2' }, { key: 's3' }], run)).toBe(true);
+    expect(designInUse([{ key: 's1' }], run)).toBe(false);
+    expect(slidesOf({ png_key: 'x', photo_key: 'p' })).toHaveLength(1);
+  });
+});
