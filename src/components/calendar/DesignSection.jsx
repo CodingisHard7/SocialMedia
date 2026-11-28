@@ -5,15 +5,16 @@
  */
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Check, Expand, Loader2, RefreshCw, Sparkles } from 'lucide-react';
+import { AlertTriangle, Check, Expand, Loader2, MessageSquare, RefreshCw, Sparkles } from 'lucide-react';
 import { backend } from '@/api/backend';
 import { useEntitlement } from '@/hooks/useEntitlement';
 import { Button } from '@/components/ui/button';
-import { DESIGN_CREDITS, unsavedForDesign, withDesign } from '@/lib/design';
+import { DESIGN_CREDITS, designVersions, unsavedForDesign, withDesign } from '@/lib/design';
 import { mediaUrl } from '@/lib/media';
 import { cn } from '@/lib/utils';
 import ImageViewer from './ImageViewer';
 import DesignLoading from './DesignLoading';
+import DesignEditor from './DesignEditor';
 import { ago } from '@/lib/admin';
 
 export default function DesignSection({ clientId, post, form, onUse }) {
@@ -22,6 +23,7 @@ export default function DesignSection({ clientId, post, form, onUse }) {
   const [picked, setPicked] = useState(null);
   const [error, setError] = useState('');
   const [viewing, setViewing] = useState(null);
+  const [editing, setEditing] = useState(false);
   const { data: runs = [] } = useQuery({
     queryKey: ['design-runs', post.id],
     queryFn: () => backend.design.runs(post.id),
@@ -40,8 +42,7 @@ export default function DesignSection({ clientId, post, form, onUse }) {
   const latestFailed = runs[0]?.status === 'failed' ? runs[0] : null;
   const newest = ready[0];
   const shown = ready.find((r) => r.id === picked) || newest;
-  const history = [...ready].reverse(); // oldest first
-  const order = new Map(history.map((r, i) => [r.id, i + 1]));
+  const { list: history, number: order } = designVersions(runs); // oldest first, new designs and chat edits
   // Show the strip once there's something to compare, or while a new one is on its way.
   const showStrip = running ? history.length > 0 : history.length > 1;
   const inUse = (key) => form.media.some((m) => m.key === key);
@@ -74,7 +75,7 @@ export default function DesignSection({ clientId, post, form, onUse }) {
           <button type="button" onClick={() => setViewing(shown.png_key)} aria-label="View full screen" className="group relative mx-auto block w-full max-w-sm">
             <img src={mediaUrl(shown.png_key)} alt="AI design for this post" className="w-full rounded-lg border bg-muted" style={{ aspectRatio: '4 / 5' }} />
             <span className="absolute left-2 top-2 rounded-full bg-black/60 px-2 py-0.5 text-[11px] font-medium text-white">
-              {shown.id === newest?.id ? 'Newest' : `Design ${order.get(shown.id)} · earlier`}
+              {shown.id === newest?.id ? 'Newest' : `Version ${order.get(shown.id)} · earlier`}
             </span>
             <span className="absolute bottom-2 right-2 inline-flex h-9 w-9 items-center justify-center rounded-full bg-black/60 text-white"><Expand className="h-4 w-4" aria-hidden="true" /></span>
           </button>
@@ -97,14 +98,14 @@ export default function DesignSection({ clientId, post, form, onUse }) {
             {history.map((r) => {
               const selected = !running && r.id === shown?.id;
               return (
-                <button key={r.id} type="button" role="radio" aria-checked={selected} aria-label={`Design ${order.get(r.id)}, ${ago(r.created_at)}`}
+                <button key={r.id} type="button" role="radio" aria-checked={selected} aria-label={`Version ${order.get(r.id)}${r.kind === 'edit' ? ', edited' : ''}, ${ago(r.created_at)}`}
                   onClick={() => (running ? setViewing(r.png_key) : setPicked(r.id))}
-                  className={cn('relative w-[64px] shrink-0 text-left', !selected && 'opacity-75')}>
+                  className={cn('relative w-[72px] shrink-0 text-left', !selected && 'opacity-75')}>
                   <span className={cn('block h-20 overflow-hidden rounded-md border-2', selected ? 'border-primary' : 'border-transparent')}>
                     <img src={mediaUrl(r.png_key)} alt="" className="h-full w-full object-cover" />
                   </span>
                   {inUse(r.png_key) && <Check className="absolute right-1 top-1 h-4 w-4 rounded-full bg-primary p-0.5 text-primary-foreground" aria-hidden="true" />}
-                  <span className="mt-0.5 block text-center text-[10px] leading-tight text-muted-foreground">#{order.get(r.id)} · {ago(r.created_at)}</span>
+                  <span className="mt-0.5 block whitespace-nowrap text-center text-[10px] leading-tight text-muted-foreground">#{order.get(r.id)}{r.kind === 'edit' ? ' ✎' : ''} · {ago(r.created_at)}</span>
                 </button>
               );
             })}
@@ -122,9 +123,14 @@ export default function DesignSection({ clientId, post, form, onUse }) {
 
       <div className="flex flex-col gap-2 sm:flex-row">
         {shown && !running && (
-          <Button type="button" className="h-11 sm:flex-1" disabled={inUse(shown.png_key)} onClick={() => onUse(withDesign(form.media, shown))}>
-            <Check className="mr-1.5 h-4 w-4" aria-hidden="true" />{inUse(shown.png_key) ? 'In use (save to keep)' : 'Use this design'}
-          </Button>
+          <div className="flex gap-2 sm:flex-1">
+            <Button type="button" className="h-11 flex-1" disabled={inUse(shown.png_key)} onClick={() => onUse(withDesign(form.media, shown))}>
+              <Check className="mr-1.5 h-4 w-4" aria-hidden="true" />{inUse(shown.png_key) ? 'In use' : 'Use this design'}
+            </Button>
+            <Button type="button" variant="outline" className="h-11 flex-1" onClick={() => setEditing(true)}>
+              <MessageSquare className="mr-1.5 h-4 w-4" aria-hidden="true" />Edit
+            </Button>
+          </div>
         )}
         <Button type="button" variant={shown ? 'outline' : 'default'} className="h-11 sm:flex-1" disabled={!!running || start.isPending} onClick={() => go(false)}>
           {start.isPending ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" aria-hidden="true" /> : shown ? <RefreshCw className="mr-1.5 h-4 w-4" aria-hidden="true" /> : <Sparkles className="mr-1.5 h-4 w-4" aria-hidden="true" />}
@@ -136,6 +142,10 @@ export default function DesignSection({ clientId, post, form, onUse }) {
           Try another keeps the same photo.{' '}
           <button type="button" className="font-medium text-primary underline-offset-2 hover:underline disabled:opacity-50" disabled={start.isPending} onClick={() => go(true)}>Use a new photo instead</button>
         </p>
+      )}
+      {shown && (
+        <DesignEditor open={editing} onOpenChange={setEditing} clientId={clientId} post={post} form={form} startId={shown.id}
+          onUse={(media, id) => { onUse(media); setPicked(id); }} />
       )}
     </section>
   );

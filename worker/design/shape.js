@@ -214,3 +214,56 @@ export function designFonts(brandFonts = [], guide = '') {
   const named = GOOGLE_FONTS.filter((f) => new RegExp(`\\b${f.replace(/ /g, '\\s+')}\\b`, 'i').test(String(guide)));
   return [...new Set([...brandFonts.map((f) => (typeof f === 'string' ? f : f?.family)).filter(Boolean), ...named, ...DEFAULT_FONTS])].slice(0, 12);
 }
+
+/* ---------- Chat edits: one design, one change ---------- */
+
+export const EDIT_SYSTEM = `You are the senior designer who made this social graphic. The social media manager asks for a change by chat; you make exactly that change and keep everything else as it is.
+- The graphic is an HTML/CSS document, canvas ${W}×${H}px, rendered to an image. You see the current render and its HTML.
+- Keep the same rules as before: fonts only from the allowed list; images only {{PHOTO}} and {{LOGO}}; no scripts or external links; text and logo at least 80px from the edges; the logo in its own clear corner; nothing overlapping except text on the photo or a shape; data-role and data-edit attributes kept.
+- Follow the client's brand and style guide. If a request would break the brand (off-brand colors, fonts not allowed, claims the client must never make), don't do it: explain briefly and suggest an on-brand alternative instead of changing the design.
+- If the request is unclear, make the most sensible small change and say what you did.
+- If the user asks for a different photo, describe the new photo in a \`\`\`photo block (a b-roll prompt: no text, logos or watermarks) and keep {{PHOTO}} in the HTML.
+Answer format: one or two friendly sentences for the user saying what you changed (plain words, no code talk), then the full updated HTML in a \`\`\`html block. If you changed nothing, give only the sentences.`;
+
+export function editText({ ctx, fonts }) {
+  const c = ctx.client; const p = ctx.post; const e = ctx.edit;
+  const history = (e.history || []).map((h) => `User: ${h.instruction}\nYou: ${h.reply}`).join('\n');
+  return `CLIENT: ${c.name}
+BRAND COLORS: ${(c.colors || []).map((x) => `${x.name || ''} ${x.hex}`.trim()).join(', ') || '(see style guide)'}
+BRAND NOTES:
+${c.brand_text || '(none)'}
+ALLOWED FONTS: ${fonts.join(', ')}
+STYLE GUIDE:
+${String(ctx.style.guide || '(none)').slice(0, 6000)}
+${ctx.rules.avoid ? `NEVER mention or claim: ${ctx.rules.avoid}\n` : ''}
+POST: ${p.topic || p.headline || ''}
+Caption (published under the post, not on the graphic): ${String(p.caption || '').slice(0, 800)}
+${history ? `\nEARLIER IN THIS CHAT:\n${history}\n` : ''}
+The image above is the current render. Current HTML:
+\`\`\`html
+${e.parent_html}
+\`\`\`
+
+THE USER ASKS: ${e.instruction}`;
+}
+
+/** The reply text and optional new-photo prompt from an edit answer. */
+export function parseEdit(text) {
+  const t = String(text || '');
+  const reply = t.split('```')[0].replace(/\*\*/g, '').trim().slice(0, 1500);
+  const html = (t.match(/```html\s*([\s\S]*?)```/) || [])[1]?.trim() || '';
+  const photo = (t.match(/```photo\s*([\s\S]*?)```/) || [])[1]?.trim().slice(0, 2000) || '';
+  return { reply, html, photo };
+}
+
+export function fixText({ problems, html }) {
+  return `After your change, these layout problems were measured on the render (last image): ${JSON.stringify(problems)}.
+Fix only these, keep the requested change and everything else. Shorten or shrink text if something doesn't fit.
+\`\`\`html
+${html}
+\`\`\`
+Return one line on what you fixed, then the full HTML in a \`\`\`html block.`;
+}
+
+/** Problems worth an automatic fix after an edit: things colliding or falling off the canvas. */
+export const seriousProblems = (problems) => problems.filter((p) => p.includes('overlaps') || p.includes('leaves the canvas'));

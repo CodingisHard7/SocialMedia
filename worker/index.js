@@ -86,7 +86,7 @@ async function startDesign(request, env, user) {
   const res = await fetch(`${env.SUPABASE_URL}/functions/v1/design/start`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', apikey: env.SUPABASE_PUBLISHABLE_KEY, Authorization: user.authorization },
-    body: JSON.stringify({ kind: body.kind, client_id: body.client_id, post_id: body.post_id, new_photo: Boolean(body.new_photo) }),
+    body: JSON.stringify({ kind: body.kind, client_id: body.client_id, post_id: body.post_id, new_photo: Boolean(body.new_photo), parent_id: body.parent_id, instruction: body.instruction }),
   });
   const started = await res.json().catch(() => ({}));
   if (!res.ok) return json({ error: started.error || 'Could not start the design.' }, res.status);

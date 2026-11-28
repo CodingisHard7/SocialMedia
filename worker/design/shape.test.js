@@ -32,3 +32,15 @@ describe('design helpers', () => {
     expect(better(null, { score: 6 }).score).toBe(6);
   });
 });
+
+import { parseEdit, seriousProblems } from './shape.js';
+describe('chat edits', () => {
+  it('splits the reply, html and photo prompt', () => {
+    const out = parseEdit('Made the logo smaller.\n```html\n<html></html>\n```\n```photo\nA chef folding a slice\n```');
+    expect(out).toEqual({ reply: 'Made the logo smaller.', html: '<html></html>', photo: 'A chef folding a slice' });
+    expect(parseEdit('That color is off-brand; try the brand red instead.').html).toBe('');
+  });
+  it('only auto-fixes collisions and clipping', () => {
+    expect(seriousProblems(['logo overlaps headline', 'cta is inside the outer 76px safe margin', 'body leaves the canvas'])).toEqual(['logo overlaps headline', 'body leaves the canvas']);
+  });
+});

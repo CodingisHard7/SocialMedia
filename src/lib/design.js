@@ -3,14 +3,15 @@ import { readError, token } from '@/lib/media';
 
 export const DESIGN_CREDITS = 20;
 export const STYLE_CREDITS = 5;
+export const EDIT_CREDITS = 3;
 export const MAX_EXAMPLES = 8;
 
 /** Start a design ({ kind: 'design', clientId, postId }) or style guide ({ kind: 'style', clientId }) run. */
-export async function startDesign({ kind = 'design', clientId, postId, newPhoto = false }) {
+export async function startDesign({ kind = 'design', clientId, postId, newPhoto = false, parentId, instruction }) {
   const res = await fetch('/api/design', {
     method: 'POST',
     headers: { Authorization: `Bearer ${await token()}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ kind, client_id: clientId, post_id: postId, new_photo: newPhoto }),
+    body: JSON.stringify({ kind, client_id: clientId, post_id: postId, new_photo: newPhoto, parent_id: parentId, instruction }),
   });
   if (!res.ok) throw new Error(res.status === 404 ? 'Design only works on the live site, not in local preview.' : await readError(res));
   return (await res.json()).run;
@@ -58,4 +59,15 @@ export function designStates(runs, posts) {
     else if (r.status === 'ready' && r.png_key && !(p.media || []).some((m) => m.key === r.png_key)) out[p.id] = 'ready';
   }
   return out;
+}
+
+/** Finished versions of a post's design (new designs and chat edits), oldest first, numbered 1, 2, 3… */
+export function designVersions(runs) {
+  const list = (runs || []).filter((r) => r.status === 'ready' && r.png_key).slice().sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+  return { list, number: new Map(list.map((r, i) => [r.id, i + 1])) };
+}
+
+/** The chat for a post: every edit request and its answer, oldest first. */
+export function editThread(runs) {
+  return (runs || []).filter((r) => r.kind === 'edit').slice().sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
 }

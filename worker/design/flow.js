@@ -13,8 +13,9 @@ import puppeteer from '@cloudflare/puppeteer';
 import { mediaKey } from '../media.js';
 import { generatePhoto, imagePart, toBase64, visionChat } from './ai.js';
 import {
-  better, buildDocument, CRITIQUE_SYSTEM, critiqueText, designBrief, designFonts, designSystem, extractHtml, extractJson,
-  GUIDE_SYSTEM, guideText, H, layoutFor, layoutProblems, PHOTO_PROMPT_SYSTEM, photoPromptText, rationaleOf, reviseText, W,
+  better, buildDocument, CRITIQUE_SYSTEM, critiqueText, designBrief, designFonts, designSystem, EDIT_SYSTEM, editText, extractHtml, extractJson,
+  fixText, GUIDE_SYSTEM, guideText, H, layoutFor, layoutProblems, parseEdit, PHOTO_PROMPT_SYSTEM, photoPromptText, rationaleOf, reviseText,
+  seriousProblems, W,
 } from './shape.js';
 
 const STEP = { retries: { limit: 1, delay: '10 seconds', backoff: 'constant' }, timeout: '15 minutes' };
@@ -129,7 +130,8 @@ export class DesignFlow extends WorkflowEntrypoint {
     const call = (route, body = {}) => edge(this.env, route, token, { run_id: runId, ...body });
     try {
       const ctx = await step.do('context', STEP, () => call('context'));
-      const result = ctx.kind === 'style' ? await this.style(ctx, step, call) : await this.design(ctx, step, call);
+      const result = ctx.kind === 'style' ? await this.style(ctx, step, call)
+        : ctx.kind === 'edit' ? await this.edit(ctx, step, call) : await this.design(ctx, step, call);
       await step.do('finish', STEP, () => call('finish', { ok: true, ...result }));
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Something went wrong.';
@@ -258,6 +260,83 @@ export class DesignFlow extends WorkflowEntrypoint {
       return putFinal(env, call, ctx, await bytesOf(env, best.png), 'image/png', 'design.png');
     });
     return { png_key: pngKey, html: best.html, score: best.score, issues: best.issues, rationale: first.rationale, photo_key: photoKey, photo_ai: photoAi, photo_ok: best.photoOk };
+  }
+
+  /** Chat edit: change one design the way the user asked, check the layout, fix collisions once. */
+  async edit(ctx, step, call) {
+    const env = this.env;
+    const tmp = (name) => `tmp/${ctx.run_id}/${name}`;
+    const fonts = designFonts(ctx.client.fonts, ctx.style.guide);
+    const e = ctx.edit;
+
+    await step.do('prepare images', STEP, async () => {
+      await call('progress', { step: 'Looking at the design' });
+      const logoObj = ctx.client.logo?.key && await env.MEDIA.get(ctx.client.logo.key);
+      if (!logoObj) throw new Error('The client\'s logo couldn\'t be read. Upload it again in Client settings → Brand.');
+      await env.MEDIA.put(tmp('logo.png'), await shrink(env, logoObj.body, { width: 800, height: 800, format: 'image/png' }));
+      const photo = e.parent_photo && await env.MEDIA.get(e.parent_photo);
+      if (!photo) throw new Error('The photo in this design is gone. Try a new design instead.');
+      const original = new Uint8Array(await photo.arrayBuffer());
+      await env.MEDIA.put(tmp('photo.jpg'), await shrink(env, original, { width: 1600, height: 1600, quality: 86 }));
+      const current = e.parent_png && await env.MEDIA.get(e.parent_png);
+      if (current) await env.MEDIA.put(tmp('current.jpg'), await shrink(env, current.body, { width: 720 }));
+      return true;
+    });
+
+    const answer = await step.do('edit', STEP, async () => {
+      const { design } = await call('access', { step: 'Making your change' });
+      const current = await env.MEDIA.get(tmp('current.jpg'));
+      const parts = [...(current ? [imagePart(new Uint8Array(await current.arrayBuffer()))] : []), { type: 'text', text: editText({ ctx, fonts }) }];
+      const r = await visionChat(design, { system: EDIT_SYSTEM, parts, maxTokens: 20000 });
+      await this.usage(call, design, r, { first: true });
+      return parseEdit(r.text);
+    });
+    if (!answer.html) return { reply: answer.reply || 'I didn\'t change anything. Could you say a bit more about what you\'d like?' };
+
+    let photoKey = e.parent_photo;
+    let photoAi = e.parent_photo_ai;
+    if (answer.photo && ctx.style.ai_photos) {
+      photoKey = await step.do('new photo', STEP, async () => {
+        const { image } = await call('access', { step: 'Making a new photo' });
+        if (!image) return null;
+        const made = await generatePhoto(image, answer.photo);
+        await call('usage', { provider: image.provider, model: image.model, input: 0, output: 0, images: 1 });
+        const key = await putFinal(env, call, ctx, made.bytes, made.mime === 'image/png' ? 'image/png' : 'image/jpeg', 'ai-photo');
+        await env.MEDIA.put(tmp('photo.jpg'), await shrink(env, made.bytes, { width: 1600, height: 1600, quality: 86 }));
+        return key;
+      }) || e.parent_photo;
+      photoAi = photoKey !== e.parent_photo ? true : photoAi;
+    }
+
+    let html = answer.html;
+    let shot = await step.do('render 1', STEP, async () => {
+      await call('progress', { step: 'Checking the layout' });
+      const r = await render(env, html, { photo: tmp('photo.jpg'), logo: tmp('logo.png'), fonts });
+      await env.MEDIA.put(tmp('r1.png'), r.png);
+      await env.MEDIA.put(tmp('r1.jpg'), r.jpg);
+      return { png: tmp('r1.png'), jpg: tmp('r1.jpg'), problems: r.problems };
+    });
+    const serious = seriousProblems(shot.problems);
+    if (serious.length) {
+      const fixed = await step.do('fix', STEP, async () => {
+        const { design } = await call('access', { step: 'Tidying up the layout' });
+        const parts = [imagePart(await bytesOf(env, shot.jpg)), { type: 'text', text: fixText({ problems: serious, html }) }];
+        const r = await visionChat(design, { system: EDIT_SYSTEM, parts, maxTokens: 20000 });
+        await this.usage(call, design, r);
+        return parseEdit(r.text).html;
+      });
+      if (fixed) {
+        const again = await step.do('render 2', STEP, async () => {
+          const r = await render(env, fixed, { photo: tmp('photo.jpg'), logo: tmp('logo.png'), fonts });
+          await env.MEDIA.put(tmp('r2.png'), r.png);
+          return { png: tmp('r2.png'), problems: r.problems };
+        });
+        if (seriousProblems(again.problems).length <= serious.length) { html = fixed; shot = again; }
+      }
+    }
+
+    const pngKey = await step.do('save edit', STEP, async () => putFinal(env, call, ctx, await bytesOf(env, shot.png), 'image/png', 'design.png'));
+    return { reply: answer.reply || 'Done.', html, png_key: pngKey, photo_key: photoKey, photo_ai: photoAi };
   }
 
   async style(ctx, step, call) {
