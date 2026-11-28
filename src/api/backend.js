@@ -97,6 +97,12 @@ export const backend = {
       return unwrap(await db().from('design_runs').select('id, status, step, png_key, score, rationale, error, photo_ai, created_at')
         .eq('post_id', postId).eq('kind', 'design').order('created_at', { ascending: false }).limit(12));
     },
+    /** Recent design runs for a client's posts, newest first (for the calendar badges). */
+    async clientRuns(clientId) {
+      return unwrap(await db().from('design_runs').select('post_id, status, png_key, created_at')
+        .eq('client_id', clientId).eq('kind', 'design').gt('created_at', new Date(Date.now() - 45 * 86400e3).toISOString())
+        .order('created_at', { ascending: false }).limit(200));
+    },
     async latestStyleRun(clientId) {
       return unwrap(await db().from('design_runs').select('id, status, step, error, created_at')
         .eq('client_id', clientId).eq('kind', 'style').order('created_at', { ascending: false }).limit(1).maybeSingle());

@@ -17,6 +17,7 @@ import PostEditor from '@/components/calendar/PostEditor';
 import PlanWithAi from '@/components/calendar/PlanWithAi';
 import { fromZonedInput, isMonth, monthLabel, monthOf, monthSlots, shiftMonth, thisMonth } from '@/lib/calendar';
 import { feedBalanceIssues } from '@/lib/post';
+import { designStates } from '@/lib/design';
 import { VIDEO_FORMATS } from '@/lib/constants';
 import { cn } from '@/lib/utils';
 
@@ -42,7 +43,15 @@ export default function ClientCalendar() {
   const client = clientQuery.data;
   const rules = client?.rules;
   const tz = rules?.timezone || 'America/New_York';
-  const posts = useMemo(() => postsQuery.data || [], [postsQuery.data]);
+  const runsQuery = useQuery({
+    queryKey: ['design-runs-client', clientId],
+    queryFn: () => backend.design.clientRuns(clientId),
+    refetchInterval: (q) => ((q.state.data || []).some((r) => r.status === 'running') ? 5000 : false),
+  });
+  const posts = useMemo(() => {
+    const states = designStates(runsQuery.data, postsQuery.data);
+    return (postsQuery.data || []).map((p) => (states[p.id] ? { ...p, design_state: states[p.id] } : p));
+  }, [postsQuery.data, runsQuery.data]);
   const slots = useMemo(() => (rules ? monthSlots(month, rules) : []), [month, rules]);
   const takenAt = new Set(posts.filter((p) => p.scheduled_for).map((p) => new Date(p.scheduled_for).toISOString()));
   const openSlotList = slots.filter((s) => !takenAt.has(s.at) && Date.parse(s.at) > Date.now());

@@ -42,3 +42,20 @@ export async function shrinkImage(file, maxWidth = 1080) {
   if (!blob) return file;
   return new File([blob], file.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' });
 }
+
+/**
+ * What the calendar shows per post: "running" while a design is being made, "ready" when the newest
+ * design isn't on the post yet. Runs are newest first.
+ */
+export function designStates(runs, posts) {
+  const latest = new Map();
+  for (const r of runs || []) if (r.post_id && !latest.has(r.post_id)) latest.set(r.post_id, r);
+  const out = {};
+  for (const p of posts || []) {
+    const r = latest.get(p.id);
+    if (!r) continue;
+    if (r.status === 'running') out[p.id] = 'running';
+    else if (r.status === 'ready' && r.png_key && !(p.media || []).some((m) => m.key === r.png_key)) out[p.id] = 'ready';
+  }
+  return out;
+}

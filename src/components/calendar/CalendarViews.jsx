@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { AlertTriangle, ImageOff, Plus, Sparkles } from 'lucide-react';
+import { AlertTriangle, ImageOff, Loader2, Plus, Sparkles } from 'lucide-react';
 import { FORMAT_LABEL, PLATFORM_SHORT, VIDEO_FORMATS } from '@/lib/constants';
 import { monthWeeks, zonedDate, zonedLongLabel, zonedTimeLabel } from '@/lib/calendar';
 import { isVideo, mediaUrl } from '@/lib/media';
@@ -24,6 +24,8 @@ function Flags({ post, flagged }) {
   return (
     <div className="mt-1 flex flex-wrap items-center gap-1">
       {post.post_type && <span className="text-[10px] text-muted-foreground">{post.post_type}</span>}
+      {post.design_state === 'running' && <span className="inline-flex items-center gap-0.5 rounded bg-primary/10 px-1.5 py-px text-[10px] font-medium text-primary"><Loader2 className="h-2.5 w-2.5 animate-spin" aria-hidden="true" />Designing…</span>}
+      {post.design_state === 'ready' && <span className="inline-flex items-center gap-0.5 rounded bg-emerald-50 px-1.5 py-px text-[10px] font-medium text-emerald-800"><Sparkles className="h-2.5 w-2.5" aria-hidden="true" />Design ready</span>}
       {post.drafted_by_ai && post.version === 1 && <span className="inline-flex items-center gap-0.5 rounded bg-accent px-1.5 py-px text-[10px] text-accent-foreground"><Sparkles className="h-2.5 w-2.5" aria-hidden="true" />AI draft</span>}
       {VIDEO_FORMATS.includes(post.format) && <span className="rounded bg-violet-50 px-1.5 py-px text-[10px] text-violet-700">{FORMAT_LABEL[post.format]}</span>}
       {!post.media?.length && !post.is_placeholder && <span className="inline-flex items-center gap-0.5 rounded bg-muted px-1.5 py-px text-[10px] text-muted-foreground"><ImageOff className="h-2.5 w-2.5" aria-hidden="true" />No media</span>}

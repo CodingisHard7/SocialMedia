@@ -26,7 +26,7 @@ export default function DesignSection({ clientId, post, form, onUse }) {
   const start = useMutation({
     mutationFn: () => backend.design.start({ clientId, postId: post.id }),
     onMutate: () => setError(''),
-    onSuccess: () => { setPicked(null); queryClient.invalidateQueries({ queryKey: ['design-runs', post.id] }); queryClient.invalidateQueries({ queryKey: ['entitlement'] }); },
+    onSuccess: () => { setPicked(null); queryClient.invalidateQueries({ queryKey: ['design-runs', post.id] }); queryClient.invalidateQueries({ queryKey: ['design-runs-client', clientId] }); queryClient.invalidateQueries({ queryKey: ['entitlement'] }); },
     onError: (err) => setError(err.message),
   });
 
