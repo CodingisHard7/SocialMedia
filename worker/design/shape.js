@@ -157,8 +157,8 @@ export function critiqueText({ ctx, problems, hasRefs, ownPhoto = false }) {
   return `The last image is the designer's render (${W}×${H}) for: "${ctx.post.topic || ctx.post.headline}". Measured layout problems (computed, treat as real): ${JSON.stringify(problems)}.
 
 Judge it as a finished post${hasRefs ? ' in this client\'s feed (the first images)' : ' for this brand'}: readability at phone size, hierarchy, alignment and margins, text/photo collisions, contrast, whether the photo stays visible and alive, copy quality, anything clipped, missing images or broken placeholders, polish.
-${ownPhoto ? 'The photo is the client\'s own and must stay: judge only how it is framed (is the subject fully visible, well placed and not cut off; is the crop or zoom too tight or too loose). Set "photo_ok" to true.' : 'Also judge the photo on its own, apart from the layout: is it a good, believable photo for this post and brand ("photo_ok")?'}
-Return JSON only: {"score": 1-10, "issues": ["specific, actionable"], "verdict": "ship" | "revise", "photo_ok": true | false}. 9+ only if you would send it to the client as is.`;
+${ownPhoto ? 'The client picked this photo themselves and it stays. Never comment on what the photo shows, whether it fits the topic, or suggest a different or extra photo. Only check that it is visible, framed well in its space (subject not cut off, crop or zoom not too tight or loose) and that text stays readable over it. Set "photo_ok" to true.' : 'Also judge the photo on its own, apart from the layout: is it a good, believable photo for this post and brand ("photo_ok")?'}
+Return JSON only: {"score": 1-10, "issues": ["specific, actionable"], "verdict": "ship" | "revise", "photo_ok": true | false}. 9+ only if you would send it to the client as is. List real problems first; skip minor taste notes. Say "ship" when nothing left would stop you sending it.`;
 }
 
 export function reviseText({ review, problems, html }) {

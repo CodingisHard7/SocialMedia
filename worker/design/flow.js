@@ -285,7 +285,8 @@ export class DesignFlow extends WorkflowEntrypoint {
       const overlaps = shot.problems.filter((p) => p.includes('overlaps')).length;
       const score = Math.max(0, review.score - Math.min(3, overlaps * 2));
       best = better(best, { html, png: shot.png, score, issues: review.issues, photoOk: review.photoOk });
-      if (((review.verdict === 'ship' || review.score >= 9) && !overlaps) || round === 3) break;
+      // Good enough to send (8+) with nothing colliding: stop here rather than polish for minutes more.
+      if (((review.verdict === 'ship' || review.score >= 8) && !overlaps) || round === 3) break;
       html = await step.do(`revise ${round}`, STEP, async () => {
         const { design } = await call('access', { step: 'Improving the design' });
         const parts = [...await refParts(3), imagePart(await bytesOf(env, shot.jpg)), { type: 'text', text: reviseText({ review, problems: shot.problems, html }) }];
@@ -414,7 +415,7 @@ export class DesignFlow extends WorkflowEntrypoint {
       const overlaps = shot.problems.flat().filter((p) => p.includes('overlaps')).length;
       const score = Math.max(0, review.score - Math.min(3, overlaps));
       best = better(best, { htmls, pngs: shot.pngs, score, issues: review.slides.flatMap((x) => x.issues.map((t) => `Slide ${x.slide}: ${t}`)).slice(0, 12) });
-      if (((review.verdict === 'ship' || review.score >= 9) && !overlaps) || round === 2) break;
+      if (((review.verdict === 'ship' || review.score >= 8) && !overlaps) || round === 2) break;
       const todo = carouselReviseText({ review, problems: shot.problems, htmls });
       if (!todo.slides.length) break;
       htmls = await step.do(`revise ${round}`, STEP, async () => {
