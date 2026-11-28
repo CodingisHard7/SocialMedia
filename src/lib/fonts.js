@@ -64,3 +64,6 @@ export function fontRolesText(fonts) {
   return [['headline', 'headlines'], ['body', 'body text'], ['accent', 'small accents (kicker, script touches)']]
     .filter(([r]) => by(r).length).map(([r, label]) => `${label} in ${by(r).join(' or ')}`).join('; ');
 }
+
+/** Did the fonts change in a way the style guide cares about (which fonts, which job)? */
+export const fontsSignature = (fonts) => JSON.stringify((fonts || []).map((f) => [String(f.family).toLowerCase(), f.role, f.source]).sort());

@@ -55,6 +55,8 @@ export const backend = {
       unwrap(await invokeEdgeFunction(db(), 'ai/plan', { client_id: clientId, month, slots, replace_drafts: replaceDrafts })),
     writePost: async ({ clientId, post, instruction }) =>
       unwrap(await invokeEdgeFunction(db(), 'ai/write', { client_id: clientId, post, instruction })),
+    /** Brand fonts changed: rewrite only the style guide's Typography section. */
+    updateStyleFonts: async (clientId) => unwrap(await invokeEdgeFunction(db(), 'ai/style-fonts', { client_id: clientId })),
   },
 
   admin: {

@@ -10,6 +10,7 @@ import { Field, FormSection } from '@/components/forms/Fields';
 import { normalizeBrand } from '@/lib/brand';
 import { deleteMedia, mediaUrl, uploadMedia } from '@/lib/media';
 import FontsSection from './FontsSection';
+import { fontsSignature } from '@/lib/fonts';
 
 /** Brand basics: colours, logo, and the words that describe how the client sounds. */
 export default function BrandForm({ client }) {
@@ -30,6 +31,12 @@ export default function BrandForm({ client }) {
       const kept = new Set(keys((next || payload).fonts));
       keys(client.brand.fonts).filter((k) => !kept.has(k)).forEach((k) => deleteMedia(k).catch(() => {}));
       queryClient.invalidateQueries({ queryKey: ['client', client.id] }); toast({ title: 'Brand saved' });
+      // New fonts → the style guide's Typography section follows automatically (only if there is a guide).
+      if (fontsSignature((next || payload).fonts) !== fontsSignature(client.brand.fonts)) {
+        backend.ai.updateStyleFonts(client.id).then((r) => {
+          if (r?.updated) { queryClient.invalidateQueries({ queryKey: ['style', client.id] }); toast({ title: 'Style guide updated', description: 'The Typography section now uses the new fonts.' }); }
+        }).catch(() => toast({ title: 'Couldn\'t update the style guide fonts', description: 'Edit the Typography section under Design style.', variant: 'destructive' }));
+      }
     },
   });
   const up = (patch) => setB((prev) => ({ ...prev, ...patch }));
