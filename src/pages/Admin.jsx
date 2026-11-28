@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, ChevronRight, Eye, EyeOff, KeyRound, Loader2, Search } from 'lucide-react';
+import { CheckCircle2, ChevronRight, KeyRound, Loader2, Search } from 'lucide-react';
 import { backend } from '@/api/backend';
 import { useAuth } from '@/lib/AuthContext';
 import { Button } from '@/components/ui/button';
@@ -149,18 +149,19 @@ function DesignSetup({ data }) {
   );
 }
 
-/** A key or ID field shown as dots, with a button to show it. */
-function SecretInput({ id, value, onChange, placeholder }) {
-  const [shown, setShown] = useState(false);
+/**
+ * A key or ID field like the AI key: empty, showing "saved" when one is stored. Leaving it empty
+ * keeps the saved value; pasting a new one replaces it.
+ */
+function KeyField({ id, label, value, onChange, saved, hint, placeholder = 'Paste key' }) {
   return (
-    <div className="relative">
-      <Input id={id} type={shown ? 'text' : 'password'} value={value} onChange={onChange} placeholder={placeholder} autoComplete="off"
-        className="h-11 pr-12 text-base" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
-      <button type="button" onClick={() => setShown((v) => !v)} aria-label={shown ? 'Hide' : 'Show'} aria-pressed={shown}
-        className="absolute right-0 top-0 inline-flex h-11 w-11 items-center justify-center text-muted-foreground hover:text-foreground">
-        {shown ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-      </button>
-    </div>
+    <Field label={label} htmlFor={id} hint={saved ? 'Saved. Paste a new one only to replace it.' : hint}>
+      <div className="relative">
+        <KeyRound className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+        <Input id={id} type="password" autoComplete="off" value={value} onChange={onChange}
+          placeholder={saved ? '•••••••• saved' : placeholder} className="h-11 pl-9 text-base" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+      </div>
+    </Field>
   );
 }
 
@@ -168,10 +169,10 @@ function EmailSetup() {
   const queryClient = useQueryClient();
   const { data } = useQuery({ queryKey: ['email-config'], queryFn: backend.admin.emailConfig });
   const [form, setForm] = useState({ accountId: '', mailFrom: '', token: '' });
-  useEffect(() => { if (data) setForm({ accountId: data.account_id || '', mailFrom: data.mail_from || '', token: '' }); }, [data]);
+  useEffect(() => { if (data) setForm({ accountId: '', mailFrom: data.mail_from || '', token: '' }); }, [data]);
   const save = useMutation({
     mutationFn: () => backend.admin.saveEmailConfig(form),
-    onSuccess: (next) => { queryClient.setQueryData(['email-config'], next); setForm((f) => ({ ...f, token: '' })); toast({ title: next?.ready ? 'Email alerts are on' : 'Email settings saved' }); },
+    onSuccess: (next) => { queryClient.setQueryData(['email-config'], next); setForm((f) => ({ ...f, token: '', accountId: '' })); toast({ title: next?.ready ? 'Email alerts are on' : 'Email settings saved' }); },
     onError: fail('Could not save'),
   });
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
@@ -179,12 +180,10 @@ function EmailSetup() {
   return (
     <Card title="Email" description={data?.ready ? 'On: users get an email when a client approves or comments on their review link.' : 'Off until all three are filled in. Emails are sent with Cloudflare Email Service.'}>
       <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
-        <Field label="Cloudflare account ID" htmlFor="e-account" hint="On any domain's Overview page in Cloudflare, on the right.">
-          <SecretInput id="e-account" value={form.accountId} onChange={set('accountId')} placeholder="32 letters and numbers" />
-        </Field>
-        <Field label="Email sending API token" htmlFor="e-token" hint={data?.has_token ? 'A token is saved. Leave this empty to keep it.' : 'My Profile → API Tokens → Create Token, with email sending permission.'}>
-          <SecretInput id="e-token" value={form.token} onChange={set('token')} placeholder={data?.has_token ? '•••••••• saved' : 'Paste the token'} />
-        </Field>
+        <KeyField id="e-account" label="Cloudflare account ID" value={form.accountId} onChange={set('accountId')} saved={Boolean(data?.account_id)}
+          hint="On your domain's Overview page in Cloudflare, under API on the right." placeholder="Paste the account ID" />
+        <KeyField id="e-token" label="Email sending API token" value={form.token} onChange={set('token')} saved={Boolean(data?.has_token)}
+          hint="My Profile → API Tokens → Create Token, with email sending permission. Stored encrypted; never shown again." placeholder="Paste the token" />
         <Field label="Send from" htmlFor="e-from" hint="An address on a domain you set up in Cloudflare Email Service.">
           <Input id="e-from" type="email" value={form.mailFrom} onChange={set('mailFrom')} placeholder="notifications@ilanborowski.com" {...plain} />
         </Field>
@@ -198,25 +197,23 @@ function DriveSetup() {
   const queryClient = useQueryClient();
   const { data } = useQuery({ queryKey: ['drive-config'], queryFn: backend.drive.config });
   const [form, setForm] = useState({ clientId: '', apiKey: '', appId: '' });
-  useEffect(() => { if (data) setForm({ clientId: data.client_id || '', apiKey: data.api_key || '', appId: data.app_id || '' }); }, [data]);
+  useEffect(() => { if (data) setForm({ clientId: '', apiKey: '', appId: data.app_id || '' }); }, [data]);
   const save = useMutation({
     mutationFn: () => backend.admin.saveDriveConfig(form),
-    onSuccess: (next) => { queryClient.setQueryData(['drive-config'], next); toast({ title: next?.ready ? 'Google Drive is on' : 'Google Drive saved' }); },
+    onSuccess: (next) => { queryClient.setQueryData(['drive-config'], next); setForm((f) => ({ ...f, clientId: '', apiKey: '' })); toast({ title: next?.ready ? 'Google Drive is on' : 'Google Drive saved' }); },
     onError: fail('Could not save'),
   });
-  const field = (key, label, hint, placeholder) => (
-    <Field label={label} htmlFor={`g-${key}`} hint={hint}>
-      {key === 'appId'
-        ? <Input id={`g-${key}`} value={form[key]} onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))} placeholder={placeholder} className="h-11 text-base" inputMode="numeric" autoComplete="off" />
-        : <SecretInput id={`g-${key}`} value={form[key]} onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))} placeholder={placeholder} />}
-    </Field>
-  );
+  const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
   return (
     <Card title="Google Drive" description={data?.ready ? 'On: users can bring photos and videos in from their Google Drive.' : 'Off until all three are filled in. Users then get a "From Google Drive" button wherever they add photos.'}>
       <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
-        {field('clientId', 'OAuth client ID', 'Google Cloud → APIs & Services → Credentials → your Web client.', '1234…apps.googleusercontent.com')}
-        {field('apiKey', 'API key', 'Credentials → Create credentials → API key, limited to the Google Picker API.', 'AIza…')}
-        {field('appId', 'Project number', 'Google Cloud → the project\'s Dashboard (numbers only).', '123456789012')}
+        <KeyField id="g-client" label="OAuth client ID" value={form.clientId} onChange={set('clientId')} saved={Boolean(data?.client_id)}
+          hint="Google Cloud → APIs & Services → Credentials → your Web client." placeholder="1234…apps.googleusercontent.com" />
+        <KeyField id="g-key" label="API key" value={form.apiKey} onChange={set('apiKey')} saved={Boolean(data?.api_key)}
+          hint="Credentials → Create credentials → API key, limited to the Google Picker API." placeholder="AIza…" />
+        <Field label="Project number" htmlFor="g-app" hint="Google Cloud → the project's Dashboard (numbers only).">
+          <Input id="g-app" value={form.appId} onChange={set('appId')} placeholder="123456789012" className="h-11 text-base" inputMode="numeric" autoComplete="off" />
+        </Field>
         <Button type="submit" className="h-11 w-full sm:w-auto" disabled={save.isPending}>{save.isPending && <Loader2 className="h-4 w-4 animate-spin" />}Save Google Drive</Button>
       </form>
     </Card>
