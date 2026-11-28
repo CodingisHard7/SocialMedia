@@ -14,26 +14,19 @@ import { Chips, Field, Select } from '@/components/forms/Fields';
 import MediaSection from './MediaSection';
 import WriteWithAi from './WriteWithAi';
 import DesignSection from './DesignSection';
-import { CAPTION_LIMIT, FORMATS, FORMAT_LABEL, PLATFORM_LABEL, timezoneLabel } from '@/lib/constants';
+import CaptionTabs from './CaptionTabs';
+import { FORMATS, FORMAT_LABEL, PLATFORM_LABEL, timezoneLabel } from '@/lib/constants';
 import { fromZonedInput, toZonedInput } from '@/lib/calendar';
 import { deleteMedia } from '@/lib/media';
 import { formatForMedia, parseHashtags, postWarnings } from '@/lib/post';
 import { platformsFor } from '@/lib/rules';
-import { cn } from '@/lib/utils';
 
 const FIELDS = ['post_type', 'format', 'platforms', 'topic', 'headline', 'caption', 'caption_overrides', 'same_caption',
   'link_url', 'visual_notes', 'notes', 'is_placeholder', 'media'];
 
-function CharCount({ text, platforms }) {
-  const limit = Math.min(...platforms.map((p) => CAPTION_LIMIT[p]).filter(Boolean), 5000);
-  const over = text.length > limit;
-  return <span className={cn('block text-right text-xs', over ? 'text-destructive' : 'text-muted-foreground')}>{text.length} / {limit}</span>;
-}
-
 export default function PostEditor({ clientId, post, rules, open, onClose, onSave, onDelete, saving, deleting, error }) {
   const tz = rules.timezone;
   const [f, setF] = useState(null);
-  const [overrideTab, setOverrideTab] = useState(null);
   const uploadedThisSession = useRef(new Set());
 
   useEffect(() => {
@@ -46,14 +39,11 @@ export default function PostEditor({ clientId, post, rules, open, onClose, onSav
       media: post.media || [],
     });
     uploadedThisSession.current = new Set();
-    setOverrideTab(null);
   }, [post?.id, open, tz]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!post || !f) return null;
   const up = (patch) => setF((prev) => ({ ...prev, ...patch }));
   const platformOpts = Object.entries(PLATFORM_LABEL);
-  const overridePlatforms = f.platforms;
-  const activeOverride = overrideTab && overridePlatforms.includes(overrideTab) ? overrideTab : overridePlatforms[0];
   const warnings = postWarnings({ ...f, hashtags: parseHashtags(f.hashtags) });
 
   const close = () => {
@@ -96,30 +86,7 @@ export default function PostEditor({ clientId, post, rules, open, onClose, onSav
                   <Input id="headline" value={f.headline} maxLength={200} onChange={(e) => up({ headline: e.target.value })} />
                 </Field>
 
-                <label className="flex items-center gap-3 text-sm">
-                  <Switch checked={f.same_caption} onCheckedChange={(v) => up({ same_caption: v })} />Same caption on every platform
-                </label>
-                <Field label={f.same_caption ? 'Caption' : 'Main caption'} htmlFor="caption"
-                  hint={f.same_caption ? undefined : 'Used on any platform without its own caption below.'}>
-                  <Textarea id="caption" rows={8} value={f.caption} onChange={(e) => up({ caption: e.target.value })} />
-                  <CharCount text={f.caption} platforms={f.platforms.length ? f.platforms : ['instagram']} />
-                </Field>
-                {!f.same_caption && overridePlatforms.length > 0 && (
-                  <div className="space-y-2 rounded-lg border p-3">
-                    <div className="flex flex-wrap gap-1" role="tablist" aria-label="Caption per platform">
-                      {overridePlatforms.map((p) => (
-                        <button key={p} type="button" role="tab" aria-selected={activeOverride === p} onClick={() => setOverrideTab(p)}
-                          className={cn('h-8 rounded-md px-3 text-sm', activeOverride === p ? 'bg-muted font-medium' : 'text-muted-foreground hover:text-foreground')}>
-                          {PLATFORM_LABEL[p]}{f.caption_overrides[p] ? ' •' : ''}
-                        </button>
-                      ))}
-                    </div>
-                    <Textarea rows={6} aria-label={`${PLATFORM_LABEL[activeOverride]} caption`} placeholder={`Leave empty to use the main caption on ${PLATFORM_LABEL[activeOverride]}.`}
-                      value={f.caption_overrides[activeOverride] || ''}
-                      onChange={(e) => up({ caption_overrides: { ...f.caption_overrides, [activeOverride]: e.target.value } })} />
-                    <CharCount text={f.caption_overrides[activeOverride] || ''} platforms={[activeOverride]} />
-                  </div>
-                )}
+                <CaptionTabs form={f} up={up} />
 
                 <div className="grid gap-4 xl:grid-cols-2">
                   <Field label="Hashtags" hint={`Up to ${rules.hashtags.max_per_post} for this client. Separate with spaces.`} htmlFor="tags">
