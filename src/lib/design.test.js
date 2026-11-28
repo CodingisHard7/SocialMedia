@@ -62,3 +62,9 @@ describe('carousel designs', () => {
     expect(slidesOf({ png_key: 'x', photo_key: 'p' })).toHaveLength(1);
   });
 });
+
+describe('unsaved format', () => {
+  it('asks to save when the format changed (single image → carousel)', () => {
+    expect(unsavedForDesign({ format: 'single_image', media: [] }, { format: 'carousel', media: [] })).toBe(true);
+  });
+});

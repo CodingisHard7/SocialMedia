@@ -22,7 +22,7 @@ export async function startDesign({ kind = 'design', clientId, postId, newPhoto 
 }
 
 /** Fields the design reads from the saved post. If these changed, save before designing. */
-export const DESIGN_FIELDS = ['topic', 'headline', 'caption', 'visual_notes', 'post_type'];
+export const DESIGN_FIELDS = ['topic', 'headline', 'caption', 'visual_notes', 'post_type', 'format'];
 export function unsavedForDesign(post, form) {
   const photos = (m) => (m || []).filter((x) => String(x.mime).startsWith('image/') && !x.design).map((x) => x.key).join(',');
   return DESIGN_FIELDS.some((k) => (post[k] || '') !== (form[k] || '')) || photos(post.media) !== photos(form.media);
