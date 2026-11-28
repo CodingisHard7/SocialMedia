@@ -209,6 +209,8 @@ Deno.serve(async (req) => {
     const run = await runFor(req, body);
     if (action === 'context') return await context(run);
     if (action === 'access') {
+      // The step name rides along with the key request (fewer calls per run).
+      if (body.step) await adminClient().from('design_runs').update({ step: String(body.step).slice(0, 60) }).eq('id', run.id);
       const a = await designAccess(run.user_id);
       return json({ managed: a.managed, design: a.design, image: a.image });
     }

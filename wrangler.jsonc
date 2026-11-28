@@ -4,6 +4,9 @@
   "main": "worker/index.js",
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
+  // Design runs handle images: allow more CPU per invocation (Workers Paid).
+  "limits": { "cpu_ms": 300000 },
+  "observability": { "enabled": true },
   "routes": [
     { "pattern": "mosscal.ilanborowski.com", "custom_domain": true }
   ],

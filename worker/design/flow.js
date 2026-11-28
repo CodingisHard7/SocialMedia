@@ -180,15 +180,13 @@ export class DesignFlow extends WorkflowEntrypoint {
     if (!photoKey) {
       if (!ctx.style.ai_photos) throw new Error('AI photos are off for this client. Add one of their photos to the post first.');
       const prompt = await step.do('photo idea', STEP, async () => {
-        await call('progress', { step: 'Planning the photo' });
-        const { design } = await call('access');
+        const { design } = await call('access', { step: 'Planning the photo' });
         const r = await visionChat(design, { system: PHOTO_PROMPT_SYSTEM, parts: [{ type: 'text', text: photoPromptText(ctx) }], maxTokens: 4000 });
         await this.usage(call, design, r, { first: true });
         return String(extractJson(r.text).prompt || '').slice(0, 2000);
       });
       photoKey = await step.do('make photo', STEP, async () => {
-        await call('progress', { step: 'Making the photo' });
-        const { image } = await call('access');
+        const { image } = await call('access', { step: 'Making the photo' });
         if (!image) throw new Error('Your AI provider can\'t make photos. Add a photo to the post first.');
         const made = await generatePhoto(image, prompt);
         await call('usage', { provider: image.provider, model: image.model, input: 0, output: 0, images: 1 });
@@ -201,8 +199,7 @@ export class DesignFlow extends WorkflowEntrypoint {
 
     const refParts = async (n) => Promise.all(prep.refs.slice(0, n).map(async (k) => imagePart(await bytesOf(env, k))));
     const first = await step.do('design', STEP, async () => {
-      await call('progress', { step: 'Designing the layout' });
-      const { design } = await call('access');
+      const { design } = await call('access', { step: 'Designing the layout' });
       const parts = [...await refParts(5), imagePart(await bytesOf(env, tmp('photo-small.jpg'))),
         { type: 'text', text: designBrief({ ctx, layout: layoutFor(ctx.attempt), hasRefs: prep.refs.length > 0 }) }];
       const r = await visionChat(design, { system: designSystem({ fonts }), parts, maxTokens: 24000 });
@@ -214,14 +211,13 @@ export class DesignFlow extends WorkflowEntrypoint {
     let best = null;
     for (let round = 1; round <= 3; round++) {
       const shot = await step.do(`render ${round}`, STEP, async () => {
-        await call('progress', { step: round === 1 ? 'Checking the design' : 'Checking the changes' });
         const r = await render(env, html, { photo: tmp('photo.jpg'), logo: tmp('logo.png'), fonts });
         await env.MEDIA.put(tmp(`r${round}.png`), r.png);
         await env.MEDIA.put(tmp(`r${round}.jpg`), r.jpg);
         return { png: tmp(`r${round}.png`), jpg: tmp(`r${round}.jpg`), problems: r.problems };
       });
       const review = await step.do(`review ${round}`, STEP, async () => {
-        const { design } = await call('access');
+        const { design } = await call('access', { step: round === 1 ? 'Reviewing the design' : 'Reviewing the changes' });
         const parts = [...await refParts(3), imagePart(await bytesOf(env, shot.jpg)), { type: 'text', text: critiqueText({ ctx, problems: shot.problems, hasRefs: prep.refs.length > 0 }) }];
         const r = await visionChat(design, { system: CRITIQUE_SYSTEM, parts, maxTokens: 6000 });
         await this.usage(call, design, r);
@@ -231,8 +227,7 @@ export class DesignFlow extends WorkflowEntrypoint {
       best = better(best, { html, png: shot.png, score: review.score, issues: review.issues });
       if (review.verdict === 'ship' || review.score >= 9 || round === 3) break;
       html = await step.do(`revise ${round}`, STEP, async () => {
-        await call('progress', { step: 'Improving the design' });
-        const { design } = await call('access');
+        const { design } = await call('access', { step: 'Improving the design' });
         const parts = [...await refParts(3), imagePart(await bytesOf(env, shot.jpg)), { type: 'text', text: reviseText({ review, problems: shot.problems, html }) }];
         const r = await visionChat(design, { system: designSystem({ fonts }), parts, maxTokens: 24000 });
         await this.usage(call, design, r);
@@ -241,7 +236,6 @@ export class DesignFlow extends WorkflowEntrypoint {
     }
 
     const pngKey = await step.do('save design', STEP, async () => {
-      await call('progress', { step: 'Saving' });
       return putFinal(env, call, ctx, await bytesOf(env, best.png), 'image/png', 'design.png');
     });
     return { png_key: pngKey, html: best.html, score: best.score, issues: best.issues, rationale: first.rationale, photo_key: photoKey, photo_ai: !prep.photo };
@@ -279,8 +273,7 @@ export class DesignFlow extends WorkflowEntrypoint {
     if (!refs.length && !site) throw new Error('Add a few example posts or the client\'s website first.');
 
     const guide = await step.do('write guide', STEP, async () => {
-      await call('progress', { step: 'Writing the style guide' });
-      const { design } = await call('access');
+      const { design } = await call('access', { step: 'Writing the style guide' });
       const parts = [
         ...await Promise.all(refs.map(async (k) => imagePart(await bytesOf(env, k)))),
         ...(site ? [imagePart(await bytesOf(env, site.small))] : []),
