@@ -33,7 +33,7 @@ const escapeHtml = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;')
 
 /**
  * Apply hand edits to the saved HTML. Elements are matched by their order among [data-role] elements.
- * edits: { [index]: { text?, scale?, color?, font?, origin? } }
+ * edits: { [index]: { text?, scale?, color?, font?, origin?, dx?, dy? } }   (dx/dy: canvas pixels)
  */
 export function applyEdits(html, edits = {}, parse = (h) => new DOMParser().parseFromString(h, 'text/html')) {
   const doc = parse(String(html || ''));
@@ -44,6 +44,7 @@ export function applyEdits(html, edits = {}, parse = (h) => new DOMParser().pars
     if (typeof e.text === 'string') el.innerHTML = escapeHtml(e.text).replace(/\n/g, '<br>');
     if (e.scale && e.scale !== 1) { el.style.setProperty('scale', String(Math.round(e.scale * 100) / 100)); el.style.setProperty('transform-origin', e.origin || 'top left'); }
     else if (e.scale === 1) el.style.removeProperty('scale');
+    if (e.dx || e.dy) el.style.setProperty('translate', `${Math.round(e.dx || 0)}px ${Math.round(e.dy || 0)}px`);
     if (e.color) el.style.setProperty('color', e.color);
     if (e.font) el.style.setProperty('font-family', `'${e.font.replace(/'/g, '')}', sans-serif`);
   }
@@ -63,3 +64,11 @@ export function originFor(rect, { W, H } = CANVAS) {
 export const ROLE_NAMES = { headline: 'Headline', body: 'Body text', cta: 'Button / call to action', logo: 'Logo', kicker: 'Small heading', list: 'List', subhead: 'Subheading', tagline: 'Tagline' };
 export const roleName = (role) => ROLE_NAMES[role] || (role ? role.charAt(0).toUpperCase() + role.slice(1).replace(/[-_]/g, ' ') : 'Element');
 export const hasEdits = (edits, photo, startPhoto) => Object.values(edits).some((e) => e && Object.keys(e).length) || (photo && photo !== startPhoto);
+
+export const NUDGE = 10; // canvas pixels per tap (about 1% of the width)
+/** Move by one nudge, kept on the canvas. */
+export function nudge(e = {}, dir, step = NUDGE) {
+  const d = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] }[dir] || [0, 0];
+  const clamp = (v, max) => Math.max(-max, Math.min(max, v));
+  return { dx: clamp((e.dx || 0) + d[0] * step, CANVAS.W), dy: clamp((e.dy || 0) + d[1] * step, CANVAS.H) };
+}

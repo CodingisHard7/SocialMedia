@@ -5,11 +5,11 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Loader2, MousePointerClick, RotateCcw } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Loader2, MousePointerClick, RotateCcw } from 'lucide-react';
 import { backend } from '@/api/backend';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
-import { applyEdits, CANVAS, hasEdits, originFor, previewHtml, roleName } from '@/lib/designDoc';
+import { applyEdits, CANVAS, hasEdits, NUDGE, nudge, originFor, previewHtml, roleName } from '@/lib/designDoc';
 import { mediaUrl } from '@/lib/media';
 import { cn } from '@/lib/utils';
 
@@ -87,12 +87,45 @@ export function EditPreview({ edit }) {
   );
 }
 
+/** Arrow pad: each tap moves the selected part a little; "Bigger steps" moves 5× as far. */
+function MovePad({ onMove, big, setBig }) {
+  const btn = 'inline-flex h-12 w-12 items-center justify-center rounded-xl border bg-background active:bg-muted';
+  return (
+    <div className="flex items-center gap-4">
+      <div className="grid grid-cols-3 gap-1" role="group" aria-label="Move">
+        <span /><button type="button" className={btn} aria-label="Move up" onClick={() => onMove('up')}><ArrowUp className="h-5 w-5" /></button><span />
+        <button type="button" className={btn} aria-label="Move left" onClick={() => onMove('left')}><ArrowLeft className="h-5 w-5" /></button>
+        <span className="flex items-center justify-center"><span className="h-1.5 w-1.5 rounded-full bg-muted-foreground/40" /></span>
+        <button type="button" className={btn} aria-label="Move right" onClick={() => onMove('right')}><ArrowRight className="h-5 w-5" /></button>
+        <span /><button type="button" className={btn} aria-label="Move down" onClick={() => onMove('down')}><ArrowDown className="h-5 w-5" /></button><span />
+      </div>
+      <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
+        <input type="checkbox" className="h-5 w-5 accent-[hsl(var(--primary))]" checked={big} onChange={(ev) => setBig(ev.target.checked)} />
+        Bigger steps
+      </label>
+    </div>
+  );
+}
+
 const NEUTRALS = [{ name: 'White', hex: '#FFFFFF' }, { name: 'Black', hex: '#111111' }];
 
 /** The controls under the preview. */
 export function EditPanel({ edit, saving, onSave }) {
+  const [big, setBig] = useState(false);
   const item = edit.items.find((it) => it.i === edit.selected);
   const e = (item && edit.edits[item.i]) || {};
+  // On a computer, the arrow keys nudge too (Shift for bigger steps), unless you're typing.
+  useEffect(() => {
+    if (!item) return undefined;
+    const keys = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
+    const onKey = (ev) => {
+      if (!keys[ev.key] || /^(TEXTAREA|INPUT|SELECT)$/.test(ev.target?.tagName)) return;
+      ev.preventDefault();
+      edit.update(item.i, nudge(edit.edits[item.i] || {}, keys[ev.key], ev.shiftKey || big ? NUDGE * 5 : NUDGE));
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [item, edit, big]);
   const colors = [...(edit.brand.colors || []), ...NEUTRALS].filter((c, i, a) => a.findIndex((x) => x.hex === c.hex) === i).slice(0, 10);
   const fonts = (edit.brand.fonts || []).map((f) => f.family);
 
@@ -115,6 +148,13 @@ export function EditPanel({ edit, saving, onSave }) {
                 <Textarea rows={2} className="text-base" value={e.text ?? edit.originals[item.i] ?? ''} onChange={(ev) => edit.update(item.i, { text: ev.target.value })} />
               </label>
             )}
+            <div className="space-y-1">
+              <span className="flex justify-between text-xs font-medium text-muted-foreground">
+                <span>Position</span>
+                {(e.dx || e.dy) ? <button type="button" className="text-xs font-medium text-primary" onClick={() => edit.update(item.i, { dx: 0, dy: 0 })}>Back to start</button> : null}
+              </span>
+              <MovePad big={big} setBig={setBig} onMove={(dir) => edit.update(item.i, nudge(e, dir, big ? NUDGE * 5 : NUDGE))} />
+            </div>
             <label className="block space-y-1">
               <span className="flex justify-between text-xs font-medium text-muted-foreground"><span>Size</span><span className="tabular-nums">{Math.round((e.scale || 1) * 100)}%</span></span>
               <input type="range" min="50" max="200" step="5" value={Math.round((e.scale || 1) * 100)} aria-label="Size"

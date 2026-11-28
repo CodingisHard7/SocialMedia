@@ -67,7 +67,17 @@ export function designVersions(runs) {
   return { list, number: new Map(list.map((r, i) => [r.id, i + 1])) };
 }
 
-/** The chat for a post: every edit request and its answer, oldest first. */
-export function editThread(runs) {
-  return (runs || []).filter((r) => r.kind === 'edit').slice().sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+/**
+ * The chat for one version: the edits that led to it (following each version back to the design it
+ * came from), plus requests on this version that made no new version or are still running.
+ * Hand edits along the way show as notes. Oldest first.
+ */
+export function editThread(runs, versionId) {
+  const byId = new Map((runs || []).map((r) => [r.id, r]));
+  const chain = [];
+  for (let r = byId.get(versionId), n = 0; r && n < 50; r = byId.get(r.parent_id), n += 1) {
+    if (r.kind === 'edit' || r.kind === 'manual') chain.push(r);
+  }
+  const here = (runs || []).filter((r) => r.parent_id === versionId && (r.kind === 'edit' || r.kind === 'manual') && (r.status === 'running' || !r.png_key));
+  return [...chain, ...here].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
 }

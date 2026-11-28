@@ -25,18 +25,25 @@ describe('calendar design badges', () => {
 
 import { designVersions, editThread } from './design';
 describe('design versions and chat', () => {
+  const t = (m) => `2026-11-28T10:${String(m).padStart(2, '0')}:00Z`;
   const runs = [
-    { id: 'e2', kind: 'edit', status: 'ready', png_key: null, created_at: '2026-11-28T10:03:00Z', instruction: 'purple', reply: 'Off-brand' },
-    { id: 'e1', kind: 'edit', status: 'ready', png_key: 'b', created_at: '2026-11-28T10:02:00Z', instruction: 'smaller logo' },
-    { id: 'd1', kind: 'design', status: 'ready', png_key: 'a', created_at: '2026-11-28T10:00:00Z' },
-    { id: 'd0', kind: 'design', status: 'failed', created_at: '2026-11-28T09:00:00Z' },
+    { id: 'd1', kind: 'design', status: 'ready', png_key: 'a', created_at: t(0) },
+    { id: 'd0', kind: 'design', status: 'failed', created_at: t(1) },
+    { id: 'e1', kind: 'edit', parent_id: 'd1', status: 'ready', png_key: 'b', created_at: t(2), instruction: 'smaller logo' },
+    { id: 'm1', kind: 'manual', parent_id: 'e1', status: 'ready', png_key: 'c', created_at: t(3) },
+    { id: 'e2', kind: 'edit', parent_id: 'm1', status: 'ready', png_key: null, created_at: t(4), instruction: 'purple', reply: 'Off-brand' },
+    { id: 'd2', kind: 'design', status: 'ready', png_key: 'x', created_at: t(5) },
+    { id: 'e3', kind: 'edit', parent_id: 'd2', status: 'ready', png_key: 'y', created_at: t(6), instruction: 'other design' },
+    { id: 'e4', kind: 'edit', parent_id: 'm1', status: 'running', created_at: t(7), instruction: 'bigger' },
   ];
   it('numbers finished versions oldest first', () => {
     const v = designVersions(runs);
-    expect(v.list.map((r) => r.id)).toEqual(['d1', 'e1']);
-    expect(v.number.get('e1')).toBe(2);
+    expect(v.list.map((r) => r.id)).toEqual(['d1', 'e1', 'm1', 'd2', 'e3']);
+    expect(v.number.get('m1')).toBe(3);
   });
-  it('lists the chat oldest first, including answers without a new version', () => {
-    expect(editThread(runs).map((r) => r.id)).toEqual(['e1', 'e2']);
+  it('shows only the chat that belongs to the version', () => {
+    expect(editThread(runs, 'm1').map((r) => r.id)).toEqual(['e1', 'm1', 'e2', 'e4']);
+    expect(editThread(runs, 'e3').map((r) => r.id)).toEqual(['e3']);
+    expect(editThread(runs, 'd1').map((r) => r.id)).toEqual([]);
   });
 });

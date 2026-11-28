@@ -162,13 +162,19 @@ async function context(run: Record<string, any>) {
     const photoAi = photo === parent?.photo_key ? Boolean(parent?.photo_ai) : !ownPhotos.includes(photo);
     edit = { parent_html: run.html, parent_photo: photo, parent_photo_ai: photoAi, parent_png: null, instruction: null, history: [] };
   } else if (run.kind === 'edit') {
-    const [{ data: parent }, { data: history }] = await Promise.all([
+    const [{ data: parent }, { data: all }] = await Promise.all([
       db.from('design_runs').select('id, html, photo_key, photo_ai, png_key').eq('id', run.parent_id).maybeSingle(),
-      db.from('design_runs').select('instruction, reply').eq('post_id', run.post_id).eq('kind', 'edit').neq('id', run.id)
-        .not('reply', 'is', null).order('created_at', { ascending: false }).limit(6),
+      db.from('design_runs').select('id, parent_id, kind, instruction, reply, png_key, created_at').eq('post_id', run.post_id).neq('id', run.id).limit(200),
     ]);
     if (!parent?.html) throw new HttpError('The design to edit is gone.', 404);
-    edit = { parent_html: parent.html, parent_photo: parent.photo_key, parent_photo_ai: parent.photo_ai, parent_png: parent.png_key, instruction: run.instruction, history: (history || []).reverse() };
+    // The chat so far for this version only: the edits that led to it, and answers given on it.
+    const byId = new Map((all || []).map((r) => [r.id, r]));
+    const chain: Record<string, any>[] = [];
+    for (let r = byId.get(run.parent_id), n = 0; r && n < 50; r = byId.get(r.parent_id), n++) if (r.kind === 'edit') chain.push(r);
+    const here = (all || []).filter((r) => r.parent_id === run.parent_id && r.kind === 'edit' && !r.png_key && r.reply);
+    const history = [...chain, ...here].filter((r) => r.instruction && r.reply)
+      .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at)).slice(-6).map((r) => ({ instruction: r.instruction, reply: r.reply }));
+    edit = { parent_html: parent.html, parent_photo: parent.photo_key, parent_photo_ai: parent.photo_ai, parent_png: parent.png_key, instruction: run.instruction, history };
   }
   return json({
     run_id: run.id, kind: run.kind, user_id: run.user_id, attempt: count || 0, edit,

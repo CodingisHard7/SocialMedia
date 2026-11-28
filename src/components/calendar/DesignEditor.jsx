@@ -44,8 +44,8 @@ export default function DesignEditor({ open, onOpenChange, clientId, post, form,
   useEffect(() => { if (open) { setCurrentId(startId); setError(''); } }, [open, startId]);
 
   const { list, number } = useMemo(() => designVersions(runs), [runs]);
-  const thread = useMemo(() => editThread(runs), [runs]);
   const current = list.find((r) => r.id === currentId) || list[list.length - 1];
+  const thread = useMemo(() => editThread(runs, current?.id), [runs, current?.id]);
   const running = runs.find((r) => r.status === 'running');
   const { data: client } = useQuery({ queryKey: ['client', clientId], queryFn: () => backend.clients.get(clientId), enabled: open });
   const edit = useHandEdit({ version: current, client, post, versions: list });
@@ -143,7 +143,7 @@ export default function DesignEditor({ open, onOpenChange, clientId, post, form,
                   <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3" aria-live="polite">
                     {thread.length === 0 && (
                       <div className="space-y-3 py-2">
-                        <p className="text-sm text-muted-foreground">Tell me what to change on this design. I&apos;ll keep everything else and stay on brand. Every change is saved as a new version.</p>
+                        <p className="text-sm text-muted-foreground">Tell me what to change on version {current ? number.get(current.id) : ''}. I&apos;ll keep everything else and stay on brand. Every change is saved as a new version.</p>
                         <div className="flex flex-wrap gap-2">
                           {SUGGESTIONS.map((sug) => (
                             <button key={sug} type="button" onClick={() => setText(sug)} className="min-h-9 rounded-full border bg-background px-3 text-sm hover:bg-muted">{sug}</button>
@@ -151,7 +151,11 @@ export default function DesignEditor({ open, onOpenChange, clientId, post, form,
                         </div>
                       </div>
                     )}
-                    {thread.map((r) => (
+                    {thread.map((r) => (r.kind === 'manual' ? (
+                      <p key={r.id} className="text-center text-xs text-muted-foreground">
+                        {r.status === 'running' ? 'Saving your hand edits…' : <>Edited by hand · <button type="button" className="font-medium text-primary" onClick={() => setCurrentId(r.id)}>version {number.get(r.id)}</button></>}
+                      </p>
+                    ) : (
                       <div key={r.id} className="space-y-2">
                         <Bubble mine>{r.instruction}</Bubble>
                         {r.status === 'running' ? (
@@ -167,7 +171,7 @@ export default function DesignEditor({ open, onOpenChange, clientId, post, form,
                           </Bubble>
                         )}
                       </div>
-                    ))}
+                    )))}
                     {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
                     <div ref={endRef} />
                   </div>
