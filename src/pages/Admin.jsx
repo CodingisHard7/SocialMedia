@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, ChevronRight, KeyRound, Loader2, Search } from 'lucide-react';
+import { CheckCircle2, ChevronRight, Eye, EyeOff, KeyRound, Loader2, Search } from 'lucide-react';
 import { backend } from '@/api/backend';
 import { useAuth } from '@/lib/AuthContext';
 import { Button } from '@/components/ui/button';
@@ -149,6 +149,21 @@ function DesignSetup({ data }) {
   );
 }
 
+/** A key or ID field shown as dots, with a button to show it. */
+function SecretInput({ id, value, onChange, placeholder }) {
+  const [shown, setShown] = useState(false);
+  return (
+    <div className="relative">
+      <Input id={id} type={shown ? 'text' : 'password'} value={value} onChange={onChange} placeholder={placeholder} autoComplete="off"
+        className="h-11 pr-12 text-base" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+      <button type="button" onClick={() => setShown((v) => !v)} aria-label={shown ? 'Hide' : 'Show'} aria-pressed={shown}
+        className="absolute right-0 top-0 inline-flex h-11 w-11 items-center justify-center text-muted-foreground hover:text-foreground">
+        {shown ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+      </button>
+    </div>
+  );
+}
+
 function EmailSetup() {
   const queryClient = useQueryClient();
   const { data } = useQuery({ queryKey: ['email-config'], queryFn: backend.admin.emailConfig });
@@ -165,10 +180,10 @@ function EmailSetup() {
     <Card title="Email" description={data?.ready ? 'On: users get an email when a client approves or comments on their review link.' : 'Off until all three are filled in. Emails are sent with Cloudflare Email Service.'}>
       <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
         <Field label="Cloudflare account ID" htmlFor="e-account" hint="On any domain's Overview page in Cloudflare, on the right.">
-          <Input id="e-account" value={form.accountId} onChange={set('accountId')} placeholder="32 letters and numbers" {...plain} />
+          <SecretInput id="e-account" value={form.accountId} onChange={set('accountId')} placeholder="32 letters and numbers" />
         </Field>
         <Field label="Email sending API token" htmlFor="e-token" hint={data?.has_token ? 'A token is saved. Leave this empty to keep it.' : 'My Profile → API Tokens → Create Token, with email sending permission.'}>
-          <Input id="e-token" type="password" value={form.token} onChange={set('token')} placeholder={data?.has_token ? '•••••••• saved' : 'Paste the token'} autoComplete="off" {...plain} />
+          <SecretInput id="e-token" value={form.token} onChange={set('token')} placeholder={data?.has_token ? '•••••••• saved' : 'Paste the token'} />
         </Field>
         <Field label="Send from" htmlFor="e-from" hint="An address on a domain you set up in Cloudflare Email Service.">
           <Input id="e-from" type="email" value={form.mailFrom} onChange={set('mailFrom')} placeholder="notifications@ilanborowski.com" {...plain} />
@@ -191,7 +206,9 @@ function DriveSetup() {
   });
   const field = (key, label, hint, placeholder) => (
     <Field label={label} htmlFor={`g-${key}`} hint={hint}>
-      <Input id={`g-${key}`} value={form[key]} onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))} placeholder={placeholder} className="h-11 text-base" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+      {key === 'appId'
+        ? <Input id={`g-${key}`} value={form[key]} onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))} placeholder={placeholder} className="h-11 text-base" inputMode="numeric" autoComplete="off" />
+        : <SecretInput id={`g-${key}`} value={form[key]} onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))} placeholder={placeholder} />}
     </Field>
   );
   return (
