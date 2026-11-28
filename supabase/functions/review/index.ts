@@ -7,8 +7,9 @@
  *   POST message  {token, post_id, name, message, attachments?}   a chat message (photos/videos uploaded via the Worker)
  *   POST upload   {token, post_id, mime, bytes, name}             a storage key for one attachment (called by the Worker)
  *
- * The user hears about approvals and messages by email (Resend), when RESEND_API_KEY is set and
- * they haven't turned it off in Settings.
+ * The user hears about approvals and messages by email, unless they turned it off in Settings:
+ * Cloudflare Email Service when CLOUDFLARE_EMAIL_TOKEN and CLOUDFLARE_ACCOUNT_ID are set,
+ * otherwise Resend when RESEND_API_KEY is set. MAIL_FROM is the sending address.
  */
 import { adminClient } from '../_shared/auth.ts';
 import { json, handleOptions } from '../_shared/http.ts';
@@ -120,12 +121,39 @@ async function upload(body: Row) {
   return json({ key, mime });
 }
 
+/** Send one email through Cloudflare Email Service, or Resend. Returns false when neither is set up. */
+async function sendEmail(mail: { to: string; subject: string; html: string; text: string }) {
+  const from = Deno.env.get('MAIL_FROM') || 'notifications@ilanborowski.com';
+  const cfToken = Deno.env.get('CLOUDFLARE_EMAIL_TOKEN');
+  const cfAccount = Deno.env.get('CLOUDFLARE_ACCOUNT_ID');
+  const resend = Deno.env.get('RESEND_API_KEY');
+  let res: Response;
+  if (cfToken && cfAccount) {
+    res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${cfAccount}/email/sending/send`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${cfToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from: { address: from, name: 'Mosscal' }, to: mail.to, subject: mail.subject, html: mail.html, text: mail.text }),
+      signal: AbortSignal.timeout(10_000),
+    });
+  } else if (resend) {
+    res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${resend}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from: `Mosscal <${from}>`, to: [mail.to], subject: mail.subject, html: mail.html, text: mail.text }),
+      signal: AbortSignal.timeout(10_000),
+    });
+  } else {
+    return false;
+  }
+  if (!res.ok) console.warn('review alert email failed', res.status, await res.text().catch(() => ''));
+  return res.ok;
+}
+
 /** Email the user about a client's approval or message (best effort; never fails the request). */
 async function alert(ctx: Row, post: Row, e: { kind: 'approve' | 'message'; who: string; message: string }) {
   try {
-    const key = Deno.env.get('RESEND_API_KEY');
     const to = ctx.profile.email;
-    if (!key || !to || ctx.account.notify_email === false) return;
+    if (!to || ctx.account.notify_email === false) return;
     const appUrl = (Deno.env.get('APP_URL') || 'https://mosscal.ilanborowski.com').replace(/\/$/, '');
     const when = post.scheduled_for
       ? new Date(post.scheduled_for).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: ctx.client.timezone || 'America/New_York' })
@@ -134,14 +162,7 @@ async function alert(ctx: Row, post: Row, e: { kind: 'approve' | 'message'; who:
       clientName: ctx.client.name, who: e.who, kind: e.kind, when, message: e.message,
       postTitle: post.topic || post.headline || 'a post', url: `${appUrl}/clients/${ctx.client.id}?post=${post.id}`,
     });
-    const from = Deno.env.get('MAIL_FROM') || 'notifications@ilanborowski.com';
-    const res = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from: `Mosscal <${from}>`, to: [to], subject: mail.subject, html: mail.html, text: mail.text }),
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (!res.ok) console.warn('review alert email failed', res.status, await res.text().catch(() => ''));
+    await sendEmail({ to, ...mail });
   } catch (err) {
     console.warn('review alert email failed', err instanceof Error ? err.message : err);
   }
