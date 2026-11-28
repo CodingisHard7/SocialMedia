@@ -177,6 +177,20 @@ export class DesignFlow extends WorkflowEntrypoint {
     });
 
     let photoKey = prep.photo;
+    let photoAi = false;
+    let generated = false;
+    if (!photoKey && ctx.post.reuse_photo) {
+      // "Try another": keep the last AI photo the reviewer was happy with.
+      photoKey = await step.do('reuse photo', STEP, async () => {
+        const obj = await env.MEDIA.get(ctx.post.reuse_photo);
+        if (!obj) return null;
+        const original = new Uint8Array(await obj.arrayBuffer());
+        await env.MEDIA.put(tmp('photo.jpg'), await shrink(env, original, { width: 1600, height: 1600, quality: 86 }));
+        await env.MEDIA.put(tmp('photo-small.jpg'), await shrink(env, original, { width: 512 }));
+        return ctx.post.reuse_photo;
+      });
+      photoAi = Boolean(photoKey);
+    }
     if (!photoKey) {
       if (!ctx.style.ai_photos) throw new Error('AI photos are off for this client. Add one of their photos to the post first.');
       const prompt = await step.do('photo idea', STEP, async () => {
@@ -195,6 +209,8 @@ export class DesignFlow extends WorkflowEntrypoint {
         await env.MEDIA.put(tmp('photo-small.jpg'), await shrink(env, made.bytes, { width: 512 }));
         return key;
       });
+      photoAi = true;
+      generated = true;
     }
 
     const refParts = async (n) => Promise.all(prep.refs.slice(0, n).map(async (k) => imagePart(await bytesOf(env, k))));
@@ -203,7 +219,7 @@ export class DesignFlow extends WorkflowEntrypoint {
       const parts = [...await refParts(5), imagePart(await bytesOf(env, tmp('photo-small.jpg'))),
         { type: 'text', text: designBrief({ ctx, layout: layoutFor(ctx.attempt), hasRefs: prep.refs.length > 0 }) }];
       const r = await visionChat(design, { system: designSystem({ fonts }), parts, maxTokens: 24000 });
-      await this.usage(call, design, r, { first: Boolean(prep.photo) });
+      await this.usage(call, design, r, { first: !generated });
       return { html: extractHtml(r.text), rationale: rationaleOf(r.text) };
     });
 
@@ -222,12 +238,12 @@ export class DesignFlow extends WorkflowEntrypoint {
         const r = await visionChat(design, { system: CRITIQUE_SYSTEM, parts, maxTokens: 6000 });
         await this.usage(call, design, r);
         const j = extractJson(r.text);
-        return { score: Number(j.score) || 0, issues: (Array.isArray(j.issues) ? j.issues : []).map(String).slice(0, 12), verdict: j.verdict === 'ship' ? 'ship' : 'revise' };
+        return { score: Number(j.score) || 0, issues: (Array.isArray(j.issues) ? j.issues : []).map(String).slice(0, 12), verdict: j.verdict === 'ship' ? 'ship' : 'revise', photoOk: j.photo_ok !== false };
       });
       // Measured overlaps are real defects: they cost points and block "ship" even if the reviewer missed them.
       const overlaps = shot.problems.filter((p) => p.includes('overlaps')).length;
       const score = Math.max(0, review.score - Math.min(3, overlaps * 2));
-      best = better(best, { html, png: shot.png, score, issues: review.issues });
+      best = better(best, { html, png: shot.png, score, issues: review.issues, photoOk: review.photoOk });
       if (((review.verdict === 'ship' || review.score >= 9) && !overlaps) || round === 3) break;
       html = await step.do(`revise ${round}`, STEP, async () => {
         const { design } = await call('access', { step: 'Improving the design' });
@@ -241,7 +257,7 @@ export class DesignFlow extends WorkflowEntrypoint {
     const pngKey = await step.do('save design', STEP, async () => {
       return putFinal(env, call, ctx, await bytesOf(env, best.png), 'image/png', 'design.png');
     });
-    return { png_key: pngKey, html: best.html, score: best.score, issues: best.issues, rationale: first.rationale, photo_key: photoKey, photo_ai: !prep.photo };
+    return { png_key: pngKey, html: best.html, score: best.score, issues: best.issues, rationale: first.rationale, photo_key: photoKey, photo_ai: photoAi, photo_ok: best.photoOk };
   }
 
   async style(ctx, step, call) {

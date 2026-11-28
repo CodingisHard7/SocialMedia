@@ -84,7 +84,7 @@ async function start(req: Request) {
     if (!data) throw new HttpError('Post not found.', 404);
     if (['reel', 'story', 'video'].includes(data.format)) throw new HttpError('Designs are for image posts. Reels and videos use the client\'s own footage.');
     if (!client.brand?.logo?.key) throw new HttpError(`Add ${client.name}'s logo first (Client settings → Brand).`);
-    const hasPhoto = (data.media || []).some((m: { mime?: string }) => String(m.mime).startsWith('image/'));
+    const hasPhoto = (data.media || []).some((m: { mime?: string; design?: boolean }) => String(m.mime).startsWith('image/') && !m.design);
     if (!hasPhoto && style?.ai_photos === false) throw new HttpError('AI photos are off for this client. Add one of their photos to the post first, then design it.');
     post = data;
   } else if (!(style?.reference_keys?.length) && !client.website) {
@@ -96,7 +96,7 @@ async function start(req: Request) {
   if (busy?.length) throw new HttpError(kind === 'design' ? 'This post is already being designed.' : 'The style guide is already being built.', 409);
 
   const access = await designAccess(user.id);
-  if (kind === 'design' && !post!.media?.some((m: { mime?: string }) => String(m.mime).startsWith('image/')) && !access.image) {
+  if (kind === 'design' && !post!.media?.some((m: { mime?: string; design?: boolean }) => String(m.mime).startsWith('image/') && !m.design) && !access.image) {
     throw new HttpError('Your AI provider can\'t make photos. Add a photo to the post first, or use Mosscal AI.');
   }
   const credits = access.managed ? (kind === 'design' ? DESIGN_CREDITS : STYLE_CREDITS) : 0;
@@ -108,7 +108,7 @@ async function start(req: Request) {
   const token = randomToken();
   const { data: run, error } = await db.from('design_runs').insert({
     user_id: user.id, client_id: client.id, post_id: post?.id || null, kind, token_hash: await sha256(token),
-    credits, managed: access.managed,
+    credits, managed: access.managed, new_photo: Boolean(body.new_photo),
   }).select('id, kind, status, step, created_at').single();
   if (error) { await refundCredits(user.id, spendAs, credits, 'Design could not start'); throw error; }
   if (kind === 'style') {
@@ -119,11 +119,16 @@ async function start(req: Request) {
 
 async function context(run: Record<string, any>) {
   const db = adminClient();
-  const [{ data: client }, { data: style }, { data: post }, { count }] = await Promise.all([
+  const [{ data: client }, { data: style }, { data: post }, { count }, { data: lastPhoto }] = await Promise.all([
     db.from('clients').select('id, name, website, brand, rules').eq('id', run.client_id).single(),
     db.from('client_styles').select('guide, reference_keys, ai_photos').eq('client_id', run.client_id).maybeSingle(),
     run.post_id ? db.from('posts').select('*').eq('id', run.post_id).single() : Promise.resolve({ data: null }),
     run.post_id ? db.from('design_runs').select('id', { count: 'exact', head: true }).eq('post_id', run.post_id).neq('id', run.id) : Promise.resolve({ count: 0 }),
+    // The last AI photo for this post, reused by "Try another" unless the reviewer disliked it or the user wants a new one.
+    run.post_id && !run.new_photo
+      ? db.from('design_runs').select('photo_key').eq('post_id', run.post_id).eq('status', 'ready').eq('photo_ai', true)
+        .not('photo_key', 'is', null).or('photo_ok.is.null,photo_ok.eq.true').order('created_at', { ascending: false }).limit(1).maybeSingle()
+      : Promise.resolve({ data: null }),
   ]);
   if (!client) throw new HttpError('Client not found.', 404);
   const brand = client.brand || {};
@@ -135,7 +140,8 @@ async function context(run: Record<string, any>) {
     post: post && {
       id: post.id, post_type: post.post_type, format: post.format, topic: post.topic, headline: post.headline, caption: post.caption,
       visual_notes: post.visual_notes, link_url: post.link_url,
-      photos: (post.media || []).filter((m: { mime?: string }) => String(m.mime).startsWith('image/')).map((m: { key: string }) => m.key).slice(0, 2),
+      photos: (post.media || []).filter((m: { mime?: string; design?: boolean }) => String(m.mime).startsWith('image/') && !m.design).map((m: { key: string }) => m.key).slice(0, 2),
+      reuse_photo: lastPhoto?.photo_key && ownKey(run, lastPhoto.photo_key) ? lastPhoto.photo_key : null,
     },
   });
 }
@@ -192,6 +198,7 @@ async function finish(run: Record<string, any>, body: Record<string, any>) {
   await db.from('design_runs').update({
     status: 'ready', step: 'Done', html: String(body.html || '').slice(0, 200000), png_key: body.png_key,
     photo_key: ownKey(run, body.photo_key) ? body.photo_key : null, photo_ai: Boolean(body.photo_ai),
+    photo_ok: typeof body.photo_ok === 'boolean' ? body.photo_ok : null,
     score: Number.isFinite(Number(body.score)) ? Math.round(Number(body.score)) : null,
     issues: Array.isArray(body.issues) ? body.issues.slice(0, 12).map((i: unknown) => String(i).slice(0, 300)) : [],
     rationale: String(body.rationale || '').slice(0, 400),

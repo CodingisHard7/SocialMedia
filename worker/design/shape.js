@@ -141,7 +141,8 @@ export function critiqueText({ ctx, problems, hasRefs }) {
   return `The last image is the designer's render (${W}×${H}) for: "${ctx.post.topic || ctx.post.headline}". Measured layout problems (computed, treat as real): ${JSON.stringify(problems)}.
 
 Judge it as a finished post${hasRefs ? ' in this client\'s feed (the first images)' : ' for this brand'}: readability at phone size, hierarchy, alignment and margins, text/photo collisions, contrast, whether the photo stays visible and alive, copy quality, anything clipped, missing images or broken placeholders, polish.
-Return JSON only: {"score": 1-10, "issues": ["specific, actionable"], "verdict": "ship" | "revise"}. 9+ only if you would send it to the client as is.`;
+Also judge the photo on its own, apart from the layout: is it a good, believable photo for this post and brand ("photo_ok")?
+Return JSON only: {"score": 1-10, "issues": ["specific, actionable"], "verdict": "ship" | "revise", "photo_ok": true | false}. 9+ only if you would send it to the client as is.`;
 }
 
 export function reviseText({ review, problems, html }) {

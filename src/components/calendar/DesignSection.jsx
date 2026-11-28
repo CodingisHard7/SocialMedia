@@ -26,7 +26,7 @@ export default function DesignSection({ clientId, post, form, onUse }) {
     refetchInterval: (q) => ((q.state.data || []).some((r) => r.status === 'running') ? 3000 : false),
   });
   const start = useMutation({
-    mutationFn: () => backend.design.start({ clientId, postId: post.id }),
+    mutationFn: (newPhoto = false) => backend.design.start({ clientId, postId: post.id, newPhoto }),
     onMutate: () => setError(''),
     onSuccess: () => { setPicked(null); queryClient.invalidateQueries({ queryKey: ['design-runs', post.id] }); queryClient.invalidateQueries({ queryKey: ['design-runs-client', clientId] }); queryClient.invalidateQueries({ queryKey: ['entitlement'] }); },
     onError: (err) => setError(err.message),
@@ -41,10 +41,13 @@ export default function DesignSection({ clientId, post, form, onUse }) {
   const unsaved = unsavedForDesign(post, form);
   const cost = entitlement?.admin_unlimited ? '' : ` · ${DESIGN_CREDITS} credits`;
 
-  const go = () => {
+  const go = (newPhoto = false) => {
     if (unsaved) { setError('Save the post first, so the design uses your latest changes.'); return; }
-    start.mutate();
+    start.mutate(newPhoto);
   };
+  // "Try another" keeps the last AI photo when the reviewer liked it; offer a fresh one too.
+  const lastAiPhoto = ready.find((r) => r.photo_ai);
+  const keepsPhoto = lastAiPhoto && lastAiPhoto.photo_ok !== false;
 
   return (
     <section className="space-y-3 rounded-xl border bg-gradient-to-br from-accent/40 to-transparent p-3 sm:p-4" aria-label="Design with AI">
@@ -107,11 +110,17 @@ export default function DesignSection({ clientId, post, form, onUse }) {
             <Check className="mr-1.5 h-4 w-4" aria-hidden="true" />{inUse(shown.png_key) ? 'In use (save to keep)' : 'Use this design'}
           </Button>
         )}
-        <Button type="button" variant={shown ? 'outline' : 'default'} className="h-11 sm:flex-1" disabled={!!running || start.isPending} onClick={go}>
+        <Button type="button" variant={shown ? 'outline' : 'default'} className="h-11 sm:flex-1" disabled={!!running || start.isPending} onClick={() => go(false)}>
           {start.isPending ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" aria-hidden="true" /> : shown ? <RefreshCw className="mr-1.5 h-4 w-4" aria-hidden="true" /> : <Sparkles className="mr-1.5 h-4 w-4" aria-hidden="true" />}
           {shown ? 'Try another' : 'Design this post'}{cost}
         </Button>
       </div>
+      {keepsPhoto && !running && (
+        <p className="text-center text-xs text-muted-foreground">
+          Try another keeps the same photo.{' '}
+          <button type="button" className="font-medium text-primary underline-offset-2 hover:underline disabled:opacity-50" disabled={start.isPending} onClick={() => go(true)}>Use a new photo instead</button>
+        </p>
+      )}
     </section>
   );
 }
