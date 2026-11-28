@@ -13,13 +13,15 @@ import { DESIGN_CREDITS, unsavedForDesign, withDesign } from '@/lib/design';
 import { mediaUrl } from '@/lib/media';
 import { cn } from '@/lib/utils';
 import ImageViewer from './ImageViewer';
+import DesignLoading from './DesignLoading';
+import { ago } from '@/lib/admin';
 
 export default function DesignSection({ clientId, post, form, onUse }) {
   const queryClient = useQueryClient();
   const { data: entitlement } = useEntitlement();
   const [picked, setPicked] = useState(null);
   const [error, setError] = useState('');
-  const [viewing, setViewing] = useState(false);
+  const [viewing, setViewing] = useState(null);
   const { data: runs = [] } = useQuery({
     queryKey: ['design-runs', post.id],
     queryFn: () => backend.design.runs(post.id),
@@ -36,7 +38,12 @@ export default function DesignSection({ clientId, post, form, onUse }) {
   const running = runs.find((r) => r.status === 'running');
   const ready = runs.filter((r) => r.status === 'ready' && r.png_key);
   const latestFailed = runs[0]?.status === 'failed' ? runs[0] : null;
-  const shown = ready.find((r) => r.id === picked) || ready[0];
+  const newest = ready[0];
+  const shown = ready.find((r) => r.id === picked) || newest;
+  const history = [...ready].reverse(); // oldest first
+  const order = new Map(history.map((r, i) => [r.id, i + 1]));
+  // Show the strip once there's something to compare, or while a new one is on its way.
+  const showStrip = running ? history.length > 0 : history.length > 1;
   const inUse = (key) => form.media.some((m) => m.key === key);
   const unsaved = unsavedForDesign(post, form);
   const cost = entitlement?.admin_unlimited ? '' : ` · ${DESIGN_CREDITS} credits`;
@@ -56,25 +63,21 @@ export default function DesignSection({ clientId, post, form, onUse }) {
         <div className="min-w-0">
           <h3 className="text-sm font-semibold">Design with AI</h3>
           <p className="text-xs text-muted-foreground">
-            Uses the client&apos;s style guide, logo and {post.media?.some((m) => String(m.mime).startsWith('image/') && !m.design) ? 'this post\'s photo' : 'an AI photo'}. Takes 2–5 minutes; you can close this window.
+            Uses the client&apos;s style guide, logo and {post.media?.some((m) => String(m.mime).startsWith('image/') && !m.design) ? 'this post\'s photo' : 'an AI photo'}. Takes 3–6 minutes; you can close this window.
           </p>
         </div>
       </div>
 
-      {running && (
-        <div className="flex items-center gap-3 rounded-lg border bg-background p-3 text-sm" role="status">
-          <Loader2 className="h-5 w-5 shrink-0 animate-spin text-primary" aria-hidden="true" />
-          <span><span className="font-medium">{running.step || 'Starting'}…</span><span className="block text-xs text-muted-foreground">You can keep editing or close this window.</span></span>
-        </div>
-      )}
-
-      {shown && (
+      {/* The stage: a loader while a new design is being made, otherwise the selected design. */}
+      {running ? <DesignLoading run={running} /> : shown && (
         <div className="space-y-2">
-          <button type="button" onClick={() => setViewing(true)} aria-label="View full screen" className="group relative mx-auto block w-full max-w-sm">
+          <button type="button" onClick={() => setViewing(shown.png_key)} aria-label="View full screen" className="group relative mx-auto block w-full max-w-sm">
             <img src={mediaUrl(shown.png_key)} alt="AI design for this post" className="w-full rounded-lg border bg-muted" style={{ aspectRatio: '4 / 5' }} />
+            <span className="absolute left-2 top-2 rounded-full bg-black/60 px-2 py-0.5 text-[11px] font-medium text-white">
+              {shown.id === newest?.id ? 'Newest' : `Design ${order.get(shown.id)} · earlier`}
+            </span>
             <span className="absolute bottom-2 right-2 inline-flex h-9 w-9 items-center justify-center rounded-full bg-black/60 text-white"><Expand className="h-4 w-4" aria-hidden="true" /></span>
           </button>
-          <ImageViewer src={mediaUrl(shown.png_key)} alt="AI design for this post" open={viewing} onOpenChange={setViewing} />
           {shown.rationale && <p className="mx-auto max-w-sm text-xs text-muted-foreground">{shown.rationale}</p>}
           {shown.score != null && (
             <details className="mx-auto max-w-sm rounded-lg border bg-background p-2.5 text-xs">
@@ -82,17 +85,30 @@ export default function DesignSection({ clientId, post, form, onUse }) {
               {shown.issues?.length ? <ul className="mt-2 list-disc space-y-1 pl-4 text-muted-foreground">{shown.issues.slice(0, 6).map((i) => <li key={i}>{i}</li>)}</ul> : <p className="mt-2 text-muted-foreground">No issues found.</p>}
             </details>
           )}
-          {ready.length > 1 && (
-            <div className="mx-auto flex max-w-sm gap-2 overflow-x-auto pb-1" role="radiogroup" aria-label="Earlier designs">
-              {ready.map((r, i) => (
-                <button key={r.id} type="button" role="radio" aria-checked={r.id === shown.id} aria-label={`Design ${ready.length - i}`} onClick={() => setPicked(r.id)}
-                  className={cn('relative h-16 w-[52px] shrink-0 overflow-hidden rounded-md border-2', r.id === shown.id ? 'border-primary' : 'border-transparent opacity-70')}>
-                  <img src={mediaUrl(r.png_key)} alt="" className="h-full w-full object-cover" />
-                  {inUse(r.png_key) && <Check className="absolute right-0.5 top-0.5 h-3.5 w-3.5 rounded-full bg-primary p-0.5 text-primary-foreground" aria-hidden="true" />}
+        </div>
+      )}
+      <ImageViewer src={viewing ? mediaUrl(viewing) : ''} alt="AI design for this post" open={!!viewing} onOpenChange={(o) => !o && setViewing(null)} />
+
+      {/* Every design for this post, oldest first. While a new one is being made, all finished ones live here. */}
+      {showStrip && (
+        <div className="mx-auto max-w-sm">
+          <p className="mb-1.5 text-xs font-medium text-muted-foreground">{running ? 'Your designs so far' : 'All designs'} · tap to {running ? 'view' : 'compare'}</p>
+          <div className="flex gap-2 overflow-x-auto pb-1" role="radiogroup" aria-label="All designs, oldest first">
+            {history.map((r) => {
+              const selected = !running && r.id === shown?.id;
+              return (
+                <button key={r.id} type="button" role="radio" aria-checked={selected} aria-label={`Design ${order.get(r.id)}, ${ago(r.created_at)}`}
+                  onClick={() => (running ? setViewing(r.png_key) : setPicked(r.id))}
+                  className={cn('relative w-[64px] shrink-0 text-left', !selected && 'opacity-75')}>
+                  <span className={cn('block h-20 overflow-hidden rounded-md border-2', selected ? 'border-primary' : 'border-transparent')}>
+                    <img src={mediaUrl(r.png_key)} alt="" className="h-full w-full object-cover" />
+                  </span>
+                  {inUse(r.png_key) && <Check className="absolute right-1 top-1 h-4 w-4 rounded-full bg-primary p-0.5 text-primary-foreground" aria-hidden="true" />}
+                  <span className="mt-0.5 block text-center text-[10px] leading-tight text-muted-foreground">#{order.get(r.id)} · {ago(r.created_at)}</span>
                 </button>
-              ))}
-            </div>
-          )}
+              );
+            })}
+          </div>
         </div>
       )}
 
@@ -105,14 +121,14 @@ export default function DesignSection({ clientId, post, form, onUse }) {
       {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
 
       <div className="flex flex-col gap-2 sm:flex-row">
-        {shown && (
+        {shown && !running && (
           <Button type="button" className="h-11 sm:flex-1" disabled={inUse(shown.png_key)} onClick={() => onUse(withDesign(form.media, shown))}>
             <Check className="mr-1.5 h-4 w-4" aria-hidden="true" />{inUse(shown.png_key) ? 'In use (save to keep)' : 'Use this design'}
           </Button>
         )}
         <Button type="button" variant={shown ? 'outline' : 'default'} className="h-11 sm:flex-1" disabled={!!running || start.isPending} onClick={() => go(false)}>
           {start.isPending ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" aria-hidden="true" /> : shown ? <RefreshCw className="mr-1.5 h-4 w-4" aria-hidden="true" /> : <Sparkles className="mr-1.5 h-4 w-4" aria-hidden="true" />}
-          {shown ? 'Try another' : 'Design this post'}{cost}
+          {running ? 'Designing…' : shown ? 'Try another' : 'Design this post'}{running ? '' : cost}
         </Button>
       </div>
       {keepsPhoto && !running && (
