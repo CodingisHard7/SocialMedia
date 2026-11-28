@@ -2,12 +2,12 @@
  * "From Google Drive": pick files in the Google Picker, then hand them over as ordinary Files
  * (the caller uploads them). Hidden until an admin sets Drive up.
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Loader2 } from 'lucide-react';
 import { backend } from '@/api/backend';
 import { Button } from '@/components/ui/button';
-import { downloadFromDrive, pickFromDrive, sortPicked } from '@/lib/drive';
+import { downloadFromDrive, pickFromDrive, preloadDrive, sortPicked } from '@/lib/drive';
 import { cn } from '@/lib/utils';
 
 export function DriveIcon({ className }) {
@@ -27,13 +27,16 @@ export function useDrive() {
 export default function DriveButton({ multiple = false, videos = false, disabled = false, onFiles, onError, className, label = 'From Google Drive' }) {
   const config = useDrive();
   const [busy, setBusy] = useState('');
+  useEffect(() => { preloadDrive(config); }, [config]);
   if (!config?.ready) return null;
 
   const go = async () => {
+    // Start Drive first, in the same tap: phones block the Google sign-in popup after any delay.
+    const picking = pickFromDrive(config, { multiple, videos });
     onError?.('');
     try {
       setBusy('Opening Google Drive…');
-      const { token, docs } = await pickFromDrive(config, { multiple, videos });
+      const { token, docs } = await picking;
       if (!docs.length) return;
       const { ok, skipped } = sortPicked(multiple ? docs : docs.slice(0, 1), { videos });
       if (skipped.length) onError?.(`Skipped ${skipped.join('; ')}.`);

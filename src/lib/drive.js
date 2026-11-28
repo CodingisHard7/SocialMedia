@@ -24,24 +24,44 @@ function loadScript(src) {
 }
 
 let cached = null; // { token, expires }
+let tokenClient = null;
+let pending = null;
 
-/** A Google access token for the picked files, asking the user to sign in when needed. */
-async function accessToken(clientId) {
-  if (cached && cached.expires > Date.now() + 60_000) return cached.token;
-  await loadScript('https://accounts.google.com/gsi/client');
-  return new Promise((resolve, reject) => {
-    const client = window.google.accounts.oauth2.initTokenClient({
-      client_id: clientId,
-      scope: DRIVE_SCOPE,
-      callback: (r) => {
-        if (r.error || !r.access_token) { reject(new Error(r.error === 'access_denied' ? 'Google Drive access was not allowed.' : 'Google sign-in didn\'t finish.')); return; }
-        cached = { token: r.access_token, expires: Date.now() + (Number(r.expires_in) || 3600) * 1000 };
-        resolve(r.access_token);
-      },
-      error_callback: (e) => reject(new Error(e?.type === 'popup_closed' ? 'Google sign-in was closed.' : 'Google sign-in was blocked. Allow pop-ups and try again.')),
-    });
-    client.requestAccessToken();
-  });
+/**
+ * Load Google's scripts ahead of time (when a Drive button appears). Phones only allow the sign-in
+ * popup when it opens straight from the tap, with no waiting in between, so it must be ready first.
+ */
+export function preloadDrive(config) {
+  if (!config?.ready) return Promise.resolve();
+  return Promise.all([
+    loadScript('https://accounts.google.com/gsi/client').then(() => {
+      if (tokenClient) return;
+      tokenClient = window.google.accounts.oauth2.initTokenClient({
+        client_id: config.client_id,
+        scope: DRIVE_SCOPE,
+        callback: (r) => {
+          const p = pending; pending = null;
+          if (r.error || !r.access_token) { p?.reject(new Error(r.error === 'access_denied' ? 'Google Drive access was not allowed.' : 'Google sign-in didn\'t finish.')); return; }
+          cached = { token: r.access_token, expires: Date.now() + (Number(r.expires_in) || 3600) * 1000 };
+          p?.resolve(r.access_token);
+        },
+        error_callback: (e) => {
+          const p = pending; pending = null;
+          p?.reject(new Error(e?.type === 'popup_closed' ? 'Google sign-in was closed.' : 'Google sign-in was blocked. Allow pop-ups for this site and try again.'));
+        },
+      });
+    }),
+    loadPicker(),
+  ]).catch(() => {});
+}
+
+/** A Google access token. Call it straight from the tap (no await before it) so the popup isn't blocked. */
+function accessToken() {
+  if (cached && cached.expires > Date.now() + 60_000) return Promise.resolve(cached.token);
+  if (!tokenClient) return Promise.reject(new Error('Google Drive is still getting ready. Tap again in a moment.'));
+  const p = new Promise((resolve, reject) => { pending = { resolve, reject }; });
+  tokenClient.requestAccessToken();
+  return p;
 }
 
 async function loadPicker() {
@@ -100,8 +120,11 @@ export async function pickFromDrive(config, opts = {}) {
 }
 
 async function openPicker(config, { multiple = false, videos = false }) {
+  // The sign-in popup must open before anything is awaited (phones block it otherwise).
+  const signIn = accessToken();
+  preloadDrive(config);
   const [token] = await Promise.all([
-    withTimeout(accessToken(config.client_id), 180_000, 'Google sign-in didn\'t finish.'),
+    withTimeout(signIn, 180_000, 'Google sign-in didn\'t finish.'),
     withTimeout(loadPicker(), 30_000, 'Google Drive couldn\'t load.'),
   ]);
   const { google } = window;
