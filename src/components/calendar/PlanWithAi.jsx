@@ -1,19 +1,19 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Loader2, RefreshCw, Sparkles } from 'lucide-react';
+import { ChevronRight, Loader2, RefreshCw, Sparkles } from 'lucide-react';
 import { backend } from '@/api/backend';
 import { useEntitlement } from '@/hooks/useEntitlement';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { toast } from '@/components/ui/use-toast';
 import { CREDITS_PER_PLANNED_POST, isUntouchedDraft } from '@/lib/ai';
-import { monthLabel } from '@/lib/calendar';
+import { monthLabel, shiftMonth } from '@/lib/calendar';
 
 /**
  * "Plan with AI": drafts every open slot of the month from the client's rules, brand,
  * website and the month's brief. Shows what it will do and what it costs before running.
  */
-export default function PlanWithAi({ client, month, openSlots, posts, beforeRun, variant = 'default', className }) {
+export default function PlanWithAi({ client, month, openSlots, posts, beforeRun, onNextMonth, variant = 'default', className }) {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [replace, setReplace] = useState(false);
@@ -39,7 +39,15 @@ export default function PlanWithAi({ client, month, openSlots, posts, beforeRun,
     },
   });
 
-  if (!openSlots.length && !drafts.length) return null;
+  // Nothing left to plan (e.g. the month's posting days have passed): point to next month instead of vanishing.
+  if (!openSlots.length && !drafts.length) {
+    if (!onNextMonth) return null;
+    return (
+      <Button type="button" variant="outline" className={className} onClick={onNextMonth}>
+        No open slots left this month · Plan {monthLabel(shiftMonth(month, 1))}<ChevronRight className="ml-1 h-4 w-4" aria-hidden="true" />
+      </Button>
+    );
+  }
 
   return (
     <>

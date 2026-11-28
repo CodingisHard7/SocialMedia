@@ -46,7 +46,7 @@ export default function ClientCalendar() {
   const slots = useMemo(() => (rules ? monthSlots(month, rules) : []), [month, rules]);
   const takenAt = new Set(posts.filter((p) => p.scheduled_for).map((p) => new Date(p.scheduled_for).toISOString()));
   const openSlotList = slots.filter((s) => !takenAt.has(s.at) && Date.parse(s.at) > Date.now());
-  const openSlots = slots.filter((s) => !takenAt.has(s.at)).length;
+  const openSlots = openSlotList.length;
   const reels = posts.filter((p) => VIDEO_FORMATS.includes(p.format)).length;
   const flaggedIds = useMemo(() => new Set(rules?.feed_balance ? feedBalanceIssues(posts) : []), [posts, rules?.feed_balance]);
 
@@ -84,7 +84,7 @@ export default function ClientCalendar() {
   if (clientQuery.error) return <p className="text-sm text-destructive" role="alert">{clientQuery.error.message}</p>;
 
   const saveBriefIfChanged = async () => { if (brief !== (monthQuery.data?.brief || '')) await saveBrief.mutateAsync(); };
-  const planButton = (props) => <PlanWithAi client={client} month={month} openSlots={openSlotList} posts={posts} beforeRun={saveBriefIfChanged} {...props} />;
+  const planButton = (props) => <PlanWithAi client={client} month={month} openSlots={openSlotList} posts={posts} beforeRun={saveBriefIfChanged} onNextMonth={month === thisMonth() && slots.length ? () => setMonth(shiftMonth(month, 1)) : undefined} {...props} />;
   const counts = (
     <p className="text-sm text-muted-foreground">
       {posts.length} post{posts.length === 1 ? '' : 's'} · {openSlots} open slot{openSlots === 1 ? '' : 's'}
