@@ -109,6 +109,7 @@ function AiSetup() {
       </Card>
       <DesignSetup data={data} />
       <DriveSetup />
+      <EmailSetup />
     </div>
   );
 }
@@ -143,6 +144,36 @@ function DesignSetup({ data }) {
         </Field>
         <Field label="$ per AI photo" htmlFor="i-price"><Input id="i-price" inputMode="decimal" value={form.imagePrice || ''} onChange={(e) => set({ imagePrice: e.target.value })} className="h-11 text-base" /></Field>
         <Button type="submit" className="h-11 w-full sm:w-auto" disabled={save.isPending}>{save.isPending && <Loader2 className="h-4 w-4 animate-spin" />}Save design AI</Button>
+      </form>
+    </Card>
+  );
+}
+
+function EmailSetup() {
+  const queryClient = useQueryClient();
+  const { data } = useQuery({ queryKey: ['email-config'], queryFn: backend.admin.emailConfig });
+  const [form, setForm] = useState({ accountId: '', mailFrom: '', token: '' });
+  useEffect(() => { if (data) setForm({ accountId: data.account_id || '', mailFrom: data.mail_from || '', token: '' }); }, [data]);
+  const save = useMutation({
+    mutationFn: () => backend.admin.saveEmailConfig(form),
+    onSuccess: (next) => { queryClient.setQueryData(['email-config'], next); setForm((f) => ({ ...f, token: '' })); toast({ title: next?.ready ? 'Email alerts are on' : 'Email settings saved' }); },
+    onError: fail('Could not save'),
+  });
+  const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
+  const plain = { className: 'h-11 text-base', autoCapitalize: 'off', autoCorrect: 'off', spellCheck: false };
+  return (
+    <Card title="Email" description={data?.ready ? 'On: users get an email when a client approves or comments on their review link.' : 'Off until all three are filled in. Emails are sent with Cloudflare Email Service.'}>
+      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+        <Field label="Cloudflare account ID" htmlFor="e-account" hint="On any domain's Overview page in Cloudflare, on the right.">
+          <Input id="e-account" value={form.accountId} onChange={set('accountId')} placeholder="32 letters and numbers" {...plain} />
+        </Field>
+        <Field label="Email sending API token" htmlFor="e-token" hint={data?.has_token ? 'A token is saved. Leave this empty to keep it.' : 'My Profile → API Tokens → Create Token, with email sending permission.'}>
+          <Input id="e-token" type="password" value={form.token} onChange={set('token')} placeholder={data?.has_token ? '•••••••• saved' : 'Paste the token'} autoComplete="off" {...plain} />
+        </Field>
+        <Field label="Send from" htmlFor="e-from" hint="An address on a domain you set up in Cloudflare Email Service.">
+          <Input id="e-from" type="email" value={form.mailFrom} onChange={set('mailFrom')} placeholder="notifications@ilanborowski.com" {...plain} />
+        </Field>
+        <Button type="submit" className="h-11 w-full sm:w-auto" disabled={save.isPending}>{save.isPending && <Loader2 className="h-4 w-4 animate-spin" />}Save email settings</Button>
       </form>
     </Card>
   );

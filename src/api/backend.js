@@ -70,6 +70,8 @@ export const backend = {
       new_design_model: designModel || null, new_design_input: Number(designInput) || 0, new_design_output: Number(designOutput) || 0,
       new_image_model: imageModel || null, new_image_price: Number(imagePrice) || 0,
     })),
+    emailConfig: async () => unwrap(await db().rpc('admin_email_config')),
+    saveEmailConfig: async ({ accountId, mailFrom, token }) => unwrap(await db().rpc('admin_save_email_config', { new_account_id: accountId || null, new_mail_from: mailFrom || null, new_token: token || null })),
     saveDriveConfig: async ({ clientId, apiKey, appId }) => unwrap(await db().rpc('admin_save_drive_config', { new_client_id: clientId || null, new_api_key: apiKey || null, new_app_id: appId || null })),
     testAi: async () => unwrap(await invokeEdgeFunction(db(), 'ai/test', {})),
     users: async (days = 30) => unwrap(await db().rpc('admin_user_overview', { days })),

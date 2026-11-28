@@ -7,9 +7,9 @@
  *   POST message  {token, post_id, name, message, attachments?}   a chat message (photos/videos uploaded via the Worker)
  *   POST upload   {token, post_id, mime, bytes, name}             a storage key for one attachment (called by the Worker)
  *
- * The user hears about approvals and messages by email, unless they turned it off in Settings:
- * Cloudflare Email Service when CLOUDFLARE_EMAIL_TOKEN and CLOUDFLARE_ACCOUNT_ID are set,
- * otherwise Resend when RESEND_API_KEY is set. MAIL_FROM is the sending address.
+ * The user hears about approvals and messages by email, unless they turned it off in Settings.
+ * Emails go through Cloudflare Email Service, set up on the Admin page (the token is kept in Vault).
+ * Edge Function secrets work too: CLOUDFLARE_EMAIL_TOKEN + CLOUDFLARE_ACCOUNT_ID, or RESEND_API_KEY.
  */
 import { adminClient } from '../_shared/auth.ts';
 import { json, handleOptions } from '../_shared/http.ts';
@@ -123,9 +123,10 @@ async function upload(body: Row) {
 
 /** Send one email through Cloudflare Email Service, or Resend. Returns false when neither is set up. */
 async function sendEmail(mail: { to: string; subject: string; html: string; text: string }) {
-  const from = Deno.env.get('MAIL_FROM') || 'notifications@ilanborowski.com';
-  const cfToken = Deno.env.get('CLOUDFLARE_EMAIL_TOKEN');
-  const cfAccount = Deno.env.get('CLOUDFLARE_ACCOUNT_ID');
+  const { data: saved } = await adminClient().rpc('email_access');
+  const from = saved?.mail_from || Deno.env.get('MAIL_FROM') || 'notifications@ilanborowski.com';
+  const cfToken = saved?.token || Deno.env.get('CLOUDFLARE_EMAIL_TOKEN');
+  const cfAccount = saved?.account_id || Deno.env.get('CLOUDFLARE_ACCOUNT_ID');
   const resend = Deno.env.get('RESEND_API_KEY');
   let res: Response;
   if (cfToken && cfAccount) {
