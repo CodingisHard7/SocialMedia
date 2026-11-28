@@ -28,6 +28,9 @@ export const CAROUSEL_MAX = 7;
 export const CAROUSEL_CREDITS = DESIGN_CREDITS + (CAROUSEL_MIN - 1) * CAROUSEL_SLIDE_CREDITS;
 const DESIGN_MODELS: Record<Provider, string> = { openai: 'gpt-5.5', anthropic: 'claude-sonnet-4-5', google: 'gemini-2.5-pro' };
 const IMAGE_MODELS = { openai: 'gpt-image-2', google: 'gemini-2.5-flash-image' } as const;
+// The post fields a design is made from; kept with each design so the app can tell when the post changed since.
+const SOURCE_FIELDS = ['topic', 'headline', 'caption', 'visual_notes', 'post_type', 'format'];
+const sourceOf = (post: Record<string, any>) => Object.fromEntries(SOURCE_FIELDS.map((k) => [k, String(post?.[k] ?? '').slice(0, 3000)]));
 
 class HttpError extends Error { constructor(message: string, public status = 400) { super(message); } }
 
@@ -99,7 +102,7 @@ async function start(req: Request) {
   if (kind === 'edit' || kind === 'manual') {
     if (kind === 'edit' && !instruction) throw new HttpError('Say what you\'d like to change.');
     if (kind === 'manual' && (manualHtml.length < 50 || manualHtml.length > 200000 || !/<(html|body|div)[\s>]/i.test(manualHtml))) throw new HttpError('The edited design came back empty.');
-    const { data } = await db.from('design_runs').select('id, user_id, client_id, post_id, status, png_key, slides').eq('id', body.parent_id).maybeSingle();
+    const { data } = await db.from('design_runs').select('id, user_id, client_id, post_id, status, png_key, slides, source').eq('id', body.parent_id).maybeSingle();
     if (!data || data.user_id !== user.id || data.client_id !== client.id || data.status !== 'ready' || !data.png_key || !data.post_id) throw new HttpError('That design can\'t be edited.', 404);
     // A carousel is edited one slide at a time.
     if (Array.isArray(data.slides)) slideIndex = Math.min(Math.max(0, Math.round(Number(body.slide) || 0)), data.slides.length - 1);
@@ -107,7 +110,7 @@ async function start(req: Request) {
     if (!p) throw new HttpError('Post not found.', 404);
     parent = data; post = p;
   } else if (kind === 'design') {
-    const { data } = await userClient.from('posts').select('id, format, media, is_placeholder').eq('id', body.post_id).eq('client_id', client.id).maybeSingle();
+    const { data } = await userClient.from('posts').select('id, format, media, is_placeholder, topic, headline, caption, visual_notes, post_type').eq('id', body.post_id).eq('client_id', client.id).maybeSingle();
     if (!data) throw new HttpError('Post not found.', 404);
     if (['reel', 'story', 'video'].includes(data.format)) throw new HttpError('Designs are for image posts. Reels and videos use the client\'s own footage.');
     if (!client.brand?.logo?.key) throw new HttpError(`Add ${client.name}'s logo first (Client settings → Brand).`);
@@ -150,6 +153,7 @@ async function start(req: Request) {
     parent_id: parent?.id || null, instruction: kind === 'edit' ? instruction : null, photo_mode: photoMode,
     ...(photoMode === 'own' ? { photo_key: ownKeys[0], photo_keys: carousel ? ownKeys : null } : {}),
     slide_index: slideIndex,
+    source: kind === 'design' ? sourceOf(post!) : parent?.source ?? null,
     ...(kind === 'manual' ? {
       html: manualHtml,
       photo_key: typeof body.photo_key === 'string' && body.photo_key.startsWith(`u/${user.id}/c/${client.id}/`) ? body.photo_key : null,

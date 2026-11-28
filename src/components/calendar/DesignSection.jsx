@@ -9,16 +9,19 @@ import { AlertTriangle, Check, Expand, ImagePlus, Loader2, MessageSquare, Refres
 import { backend } from '@/api/backend';
 import { useEntitlement } from '@/hooks/useEntitlement';
 import { Button } from '@/components/ui/button';
-import { CAROUSEL_CREDITS, CAROUSEL_MAX_CREDITS, DESIGN_CREDITS, designInUse, designVersions, slidesOf, unsavedForDesign, withDesign } from '@/lib/design';
+import { CAROUSEL_CREDITS, CAROUSEL_MAX_CREDITS, changedSince, DESIGN_CREDITS, designInUse, designVersions, slidesOf, unsavedForDesign, withDesign } from '@/lib/design';
 import { mediaUrl } from '@/lib/media';
 import { cn } from '@/lib/utils';
 import ImageViewer from './ImageViewer';
 import DesignLoading from './DesignLoading';
 import DesignEditor from './DesignEditor';
 import PhotoPicker from './PhotoPicker';
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { ago } from '@/lib/admin';
 
-export default function DesignSection({ clientId, post, form, onUse }) {
+export default function DesignSection({ clientId, post, form, onUse, onSave, saving = false }) {
   const queryClient = useQueryClient();
   const { data: entitlement } = useEntitlement();
   const [picked, setPicked] = useState(null);
@@ -26,6 +29,7 @@ export default function DesignSection({ clientId, post, form, onUse }) {
   const [viewing, setViewing] = useState(null);
   const [editing, setEditing] = useState(false);
   const [picking, setPicking] = useState(false);
+  const [waiting, setWaiting] = useState(null); // a design to start once the post is saved
   const { data: runs = [] } = useQuery({
     queryKey: ['design-runs', post.id],
     queryFn: () => backend.design.runs(post.id),
@@ -53,10 +57,20 @@ export default function DesignSection({ clientId, post, form, onUse }) {
   const cost = entitlement?.admin_unlimited ? '' : carousel ? ` · ${CAROUSEL_CREDITS}–${CAROUSEL_MAX_CREDITS} credits` : ` · ${DESIGN_CREDITS} credits`;
   const slides = slidesOf(shown);
 
+  // The design reads the saved post, so unsaved changes are saved first (one tap in the popup).
   const go = (opts) => {
-    if (unsaved) { setError('Save the post first, so the design uses your latest changes.'); setPicking(false); return; }
+    setPicking(false);
+    if (unsaved) { setWaiting(opts); return; }
     start.mutate(opts);
   };
+  const saveAndGo = async () => {
+    const opts = waiting;
+    if (!(await onSave?.())) { setError('The post couldn\'t be saved. Check the fields above and try again.'); setWaiting(null); return; }
+    setWaiting(null);
+    start.mutate(opts);
+  };
+  // What changed on the post since the shown design was made from it.
+  const stale = shown && !running ? changedSince(shown.source, form) : [];
   // The photos the shown design used: the user's own, or AI photos. "Try another" keeps them.
   const ownKeys = shown?.photo_mode === 'own' && shown.photo_keys?.length ? shown.photo_keys
     : shown && !Array.isArray(shown.slides) && !shown.photo_ai && shown.photo_key ? [shown.photo_key] : [];
@@ -103,6 +117,12 @@ export default function DesignSection({ clientId, post, form, onUse }) {
             </details>
           )}
         </div>
+      )}
+      {stale.length > 0 && (
+        <p className="mx-auto flex max-w-sm gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900" role="status">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span><strong className="font-semibold">{stale.join(', ')} changed</strong> since this design was made, so it may not match the post anymore. Update it with <strong className="font-semibold">Edit</strong>, or tap <strong className="font-semibold">Try another</strong> for a new design.</span>
+        </p>
       )}
       <ImageViewer srcs={viewing?.srcs || []} start={viewing?.start || 0} alt="AI design for this post" open={!!viewing} onOpenChange={(o) => !o && setViewing(null)} />
 
@@ -184,6 +204,20 @@ export default function DesignSection({ clientId, post, form, onUse }) {
         <DesignEditor open={editing} onOpenChange={setEditing} clientId={clientId} post={post} form={form} startId={shown.id}
           onUse={(media, id) => { onUse(media); setPicked(id); }} />
       )}
+      <AlertDialog open={!!waiting} onOpenChange={(o) => !o && !saving && setWaiting(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Save your changes first?</AlertDialogTitle>
+            <AlertDialogDescription>The design is made from the saved post. Save your changes now and the design starts right after.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="h-11" disabled={saving}>Not now</AlertDialogCancel>
+            <AlertDialogAction className="h-11" disabled={saving} onClick={(e) => { e.preventDefault(); saveAndGo(); }}>
+              {saving && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" aria-hidden="true" />}Save and design
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </section>
   );
 }

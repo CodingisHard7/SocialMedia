@@ -63,17 +63,18 @@ export default function PostEditor({ clientId, post, rules, open, onClose, onSav
     onClose();
   };
 
-  const submit = async (e) => {
-    e.preventDefault();
+  const save = async ({ keepOpen = false } = {}) => {
     // AI designs stay in the design history, so taking one off a post doesn't delete the file.
     const removed = (post.media || []).filter((m) => !m.design && !f.media.some((x) => x.key === m.key));
-    const ok = await onSave({ ...f, scheduled_for: fromZonedInput(f.scheduled_for, tz) });
+    const ok = await onSave({ ...f, scheduled_for: fromZonedInput(f.scheduled_for, tz) }, { keepOpen });
     if (ok) {
       for (const m of removed) deleteMedia(m.key).catch(() => {});
       for (const key of uploadedThisSession.current) if (!f.media.some((m) => m.key === key)) deleteMedia(key).catch(() => {});
       uploadedThisSession.current = new Set();
     }
+    return ok;
   };
+  const submit = (e) => { e.preventDefault(); save(); };
 
   const setMedia = (media) => up({ media, format: formatForMedia(media, f.format) });
 
@@ -129,7 +130,7 @@ export default function PostEditor({ clientId, post, rules, open, onClose, onSav
                   </Field>
                 </div>
 
-                {post.id && <DesignSection clientId={clientId} post={post} form={f} onUse={setMedia} />}
+                {post.id && <DesignSection clientId={clientId} post={post} form={f} onUse={setMedia} onSave={() => save({ keepOpen: true })} saving={saving} />}
                 <Field label="Images or video">
                   <MediaSection clientId={clientId} media={f.media} onChange={setMedia} onUploaded={(m) => uploadedThisSession.current.add(m.key)} />
                 </Field>

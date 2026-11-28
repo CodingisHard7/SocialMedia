@@ -68,3 +68,13 @@ describe('unsaved format', () => {
     expect(unsavedForDesign({ format: 'single_image', media: [] }, { format: 'carousel', media: [] })).toBe(true);
   });
 });
+
+describe('changedSince', () => {
+  it('lists what changed since the design was made', async () => {
+    const { changedSince } = await import('./design');
+    const source = { topic: 'Fold it', headline: 'FOLD', caption: 'a', visual_notes: '', post_type: 'Edu', format: 'single_image' };
+    expect(changedSince(source, { ...source, caption: 'b', format: 'carousel' })).toEqual(['Caption', 'Format']);
+    expect(changedSince(source, { ...source, caption: 'a ' })).toEqual([]);
+    expect(changedSince(null, source)).toEqual([]);
+  });
+});

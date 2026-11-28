@@ -100,7 +100,7 @@ export const backend = {
   design: {
     start: startDesign,
     async runs(postId) {
-      return unwrap(await db().from('design_runs').select('id, kind, parent_id, instruction, reply, status, step, png_key, photo_key, photo_mode, photo_keys, slides, slide_index, score, issues, rationale, error, photo_ai, photo_ok, created_at')
+      return unwrap(await db().from('design_runs').select('id, kind, parent_id, instruction, reply, status, step, png_key, photo_key, photo_mode, photo_keys, slides, slide_index, source, score, issues, rationale, error, photo_ai, photo_ok, created_at')
         .eq('post_id', postId).in('kind', ['design', 'edit', 'manual']).order('created_at', { ascending: false }).limit(60));
     },
     /** Recent design runs for a client's posts, newest first (for the calendar badges). */

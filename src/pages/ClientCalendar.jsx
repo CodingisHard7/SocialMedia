@@ -68,13 +68,14 @@ export default function ClientCalendar() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['month', clientId, month] }),
   });
   const savePost = useMutation({
-    mutationFn: async (body) => {
+    mutationFn: async ({ keepOpen: _keep, ...body }) => { // eslint-disable-line no-unused-vars
       const postMonth = body.scheduled_for ? monthOf(body.scheduled_for, tz) : month;
       return editing?.id
         ? backend.posts.update(editing.id, { ...body, month: postMonth })
         : backend.posts.create(user.id, clientId, postMonth, body);
     },
-    onSuccess: () => { setEditing(null); refresh(); },
+    // "Save and design" keeps the editor open on the saved post.
+    onSuccess: (saved, { keepOpen }) => { setEditing(keepOpen && saved ? saved : null); refresh(); },
   });
   const removePost = useMutation({
     mutationFn: (p) => backend.posts.remove(p),
@@ -199,7 +200,7 @@ export default function ClientCalendar() {
 
       <PostEditor
         clientId={clientId} post={editing} rules={rules} open={!!editing} onClose={() => setEditing(null)}
-        onSave={async (body) => { try { await savePost.mutateAsync(body); return true; } catch { return false; } }}
+        onSave={async (body, { keepOpen = false } = {}) => { try { await savePost.mutateAsync({ ...body, keepOpen }); return true; } catch { return false; } }}
         onDelete={(p) => removePost.mutate(p)}
         saving={savePost.isPending} deleting={removePost.isPending}
         error={savePost.error?.message || removePost.error?.message}

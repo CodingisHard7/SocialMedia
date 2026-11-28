@@ -23,6 +23,13 @@ export async function startDesign({ kind = 'design', clientId, postId, newPhoto 
 
 /** Fields the design reads from the saved post. If these changed, save before designing. */
 export const DESIGN_FIELDS = ['topic', 'headline', 'caption', 'visual_notes', 'post_type', 'format'];
+export const DESIGN_FIELD_LABEL = { topic: 'Topic', headline: 'Graphic headline', caption: 'Caption', visual_notes: 'Art direction', post_type: 'Post type', format: 'Format' };
+
+/** The fields that changed on the post since a design was made from it (labels, in form order). */
+export function changedSince(source, form) {
+  if (!source || !form) return [];
+  return DESIGN_FIELDS.filter((k) => k in source && String(source[k] ?? '').trim() !== String(form[k] ?? '').trim()).map((k) => DESIGN_FIELD_LABEL[k]);
+}
 export function unsavedForDesign(post, form) {
   const photos = (m) => (m || []).filter((x) => String(x.mime).startsWith('image/') && !x.design).map((x) => x.key).join(',');
   return DESIGN_FIELDS.some((k) => (post[k] || '') !== (form[k] || '')) || photos(post.media) !== photos(form.media);
