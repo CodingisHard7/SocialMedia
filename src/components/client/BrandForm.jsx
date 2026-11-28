@@ -9,6 +9,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Field, FormSection } from '@/components/forms/Fields';
 import { normalizeBrand } from '@/lib/brand';
 import { deleteMedia, mediaUrl, uploadMedia } from '@/lib/media';
+import FontsSection from './FontsSection';
 
 /** Brand basics: colours, logo, and the words that describe how the client sounds. */
 export default function BrandForm({ client }) {
@@ -23,7 +24,13 @@ export default function BrandForm({ client }) {
   const dirty = JSON.stringify(payload) !== JSON.stringify(client.brand);
   const save = useMutation({
     mutationFn: (next) => backend.clients.updateBrand(client.id, next || payload),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['client', client.id] }); toast({ title: 'Brand saved' }); },
+    onSuccess: (_, next) => {
+      // Font files that were removed from the brand are deleted from storage.
+      const keys = (fonts) => (fonts || []).flatMap((f) => (f.files || []).map((x) => x.key));
+      const kept = new Set(keys((next || payload).fonts));
+      keys(client.brand.fonts).filter((k) => !kept.has(k)).forEach((k) => deleteMedia(k).catch(() => {}));
+      queryClient.invalidateQueries({ queryKey: ['client', client.id] }); toast({ title: 'Brand saved' });
+    },
   });
   const up = (patch) => setB((prev) => ({ ...prev, ...patch }));
 
@@ -58,7 +65,9 @@ export default function BrandForm({ client }) {
         {logoError && <p className="text-sm text-destructive" role="alert">{logoError}</p>}
       </FormSection>
 
-      <FormSection title="Colours" hint="Used by the design engine in Phase 2.">
+      <FontsSection client={client} fonts={b.fonts || []} onChange={(fonts) => up({ fonts })} />
+
+      <FormSection title="Colours" hint="AI designs use these colours.">
         <div className="space-y-2">
           {b.colors.map((c, i) => (
             <div key={i} className="flex items-center gap-2">
@@ -76,7 +85,7 @@ export default function BrandForm({ client }) {
         </div>
       </FormSection>
 
-      <FormSection title="Voice and message" hint="How the client sounds. The AI writes in this voice from Phase 2.">
+      <FormSection title="Voice and message" hint="How the client sounds. The AI writes in this voice.">
         <Field label="Voice and tone" htmlFor="voice"><Textarea id="voice" rows={3} value={b.voice} placeholder="Warm, family-run, a little playful. Never salesy." onChange={(e) => up({ voice: e.target.value })} /></Field>
         <Field label="What they do and for whom" htmlFor="pos"><Textarea id="pos" rows={3} value={b.positioning} placeholder="Wood-fired pizza for families in Winter Park since 1998." onChange={(e) => up({ positioning: e.target.value })} /></Field>
         <Field label="Content pillars" hint="One per line." htmlFor="pillars"><Textarea id="pillars" rows={3} value={pillarText} placeholder={'Behind the scenes\nSpecials\nCommunity'} onChange={(e) => setPillarText(e.target.value)} /></Field>

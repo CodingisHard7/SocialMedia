@@ -5,6 +5,8 @@
  * problems, and revised up to twice. The best-scoring round wins.
  */
 
+import { fontRolesText, GOOGLE_FONTS } from '../../src/lib/fonts.js';
+
 export const W = 1080;
 export const H = 1350;
 export const DEFAULT_FONTS = ['Montserrat', 'Inter', 'Playfair Display', 'Poppins', 'Oswald', 'Lora', 'DM Sans'];
@@ -62,10 +64,10 @@ export function fontLinks(families) {
     .join('');
 }
 
-/** The final document: safe model HTML, real images, fonts loaded first. */
-export function buildDocument(html, map, families) {
+/** The final document: safe model HTML, real images, fonts loaded first (Google links plus inlined brand fonts). */
+export function buildDocument(html, map, families, faceCss = '') {
   const filled = fillPlaceholders(safeHtml(html), map);
-  const head = `${fontLinks(families)}<style>html,body{margin:0;padding:0}</style>`;
+  const head = `${fontLinks(families)}<style>${faceCss}html,body{margin:0;padding:0}</style>`;
   return /<head[^>]*>/i.test(filled) ? filled.replace(/<head[^>]*>/i, (m) => `${m}${head}`) : `<!doctype html><html><head>${head}</head><body>${filled}</body></html>`;
 }
 
@@ -93,12 +95,13 @@ export function better(best, round) {
   return !best || (Number(round.score) || 0) > (Number(best.score) || 0) ? round : best;
 }
 
-export function designSystem({ fonts }) {
+export function designSystem({ fonts, roles = '' }) {
   return `You are a senior social media designer at a marketing agency. You design finished, publish-ready social graphics in HTML/CSS, judged by an art director who knows this client's feed.
 
 Hard rules:
 - One complete HTML document. Canvas exactly ${W}×${H} px: body{margin:0;width:${W}px;height:${H}px;overflow:hidden;position:relative}. Absolute positioning is fine.
-- Fonts: only these families, already loaded (do not add font links): ${fonts.map((f) => `'${f}'`).join(', ')}.
+- Fonts: only these families, already loaded (do not add font links): ${fonts.map((f) => `'${f}'`).join(', ')}.${roles ? `
+- These are the client's brand fonts; use each for its job: ${roles}.` : ''}
 - Images only from these placeholders, used literally: {{PHOTO}} (the photo for this post) and {{LOGO}} (the client's logo). Use <img> or CSS background-image with object-fit / background-size cover and a chosen focal position. Keep the logo at its natural aspect ratio; put it on a calm area or a small panel so it stays legible.
 - No scripts, no external links, no other images.
 - Safe margins: keep every text block, the logo and any button at least 80px from every edge of the canvas. Only the photo and background shapes may run to the edge.
@@ -173,13 +176,13 @@ Write ONE b-roll photo prompt for a 2:3 portrait image a designer will put a hea
 
 export const GUIDE_SYSTEM = 'You are a senior social media art director. Be precise and concrete.';
 
-export function guideText({ name, brandText, refCount, site }) {
+export function guideText({ name, brandText, refCount, site, fontsText = '' }) {
   const sources = [
     refCount ? `The first ${refCount} image${refCount === 1 ? ' is' : 's are'} the client's recent social posts, newest first.` : '',
     site ? `The ${refCount ? 'last' : ''} image is a screenshot of the client's website (${site.url}). Fonts found on the site: ${site.fonts.join(', ') || 'unknown'}. Colors found on the site: ${site.colors.join(', ') || 'unknown'}.` : '',
   ].filter(Boolean).join(' ');
   return `Client: ${name}.
-${brandText ? `Brand notes:\n${brandText}\n` : ''}
+${brandText ? `Brand notes:\n${brandText}\n` : ''}${fontsText ? `The client's brand fonts (use these names in Typography): ${fontsText}.\n` : ''}
 ${sources}
 
 Write the style guide a new designer would need to make social posts that look like they came from this client's team.${refCount ? '' : ' There are no past posts yet, so translate the website\'s look into social posts: same colors, type character, photo style and tone.'}
@@ -199,20 +202,22 @@ Write it in plain Markdown with these sections (use ## headings), concrete and m
 No preamble, no closing remarks.`;
 }
 
-/** Popular Google Fonts we recognise when a style guide names them. */
-const GOOGLE_FONTS = ['Roboto', 'Open Sans', 'Lato', 'Montserrat', 'Poppins', 'Inter', 'Raleway', 'Oswald', 'Nunito', 'Nunito Sans',
-  'Playfair Display', 'Merriweather', 'Lora', 'PT Sans', 'PT Serif', 'Source Sans 3', 'Work Sans', 'Rubik', 'Mulish', 'Quicksand',
-  'Barlow', 'Barlow Condensed', 'DM Sans', 'DM Serif Display', 'Manrope', 'Karla', 'Libre Baskerville', 'Libre Franklin',
-  'Josefin Sans', 'Bebas Neue', 'Anton', 'Archivo', 'Cormorant Garamond', 'EB Garamond', 'Crimson Text', 'Fira Sans', 'Heebo',
-  'IBM Plex Sans', 'IBM Plex Serif', 'Jost', 'Kanit', 'Outfit', 'Plus Jakarta Sans', 'Sora', 'Space Grotesk', 'Urbanist',
-  'Figtree', 'Lexend', 'Cabin', 'Bitter', 'Arvo', 'Abril Fatface', 'Pacifico', 'Dancing Script', 'Great Vibes', 'Caveat',
-  'Satisfy', 'Righteous', 'Alfa Slab One', 'Zilla Slab', 'Roboto Slab', 'Roboto Condensed', 'Noto Sans', 'Noto Serif',
-  'Titillium Web', 'Exo 2', 'Prompt', 'Hind', 'Assistant', 'Red Hat Display', 'Syne', 'Fraunces', 'Instrument Serif', 'Archivo Black'];
-
-/** Font families a design may use: the client's own, any Google Fonts its style guide names, then safe defaults. */
+/**
+ * Fonts a design may use: the client's brand fonts first, then any Google Fonts the style guide names,
+ * then safe defaults. Returns { families, google, uploads, roles } — uploads are embedded from storage.
+ */
 export function designFonts(brandFonts = [], guide = '') {
+  const brand = (brandFonts || []).map((f) => (typeof f === 'string' ? { family: f, source: 'google', role: 'body' } : f)).filter((f) => f?.family);
   const named = GOOGLE_FONTS.filter((f) => new RegExp(`\\b${f.replace(/ /g, '\\s+')}\\b`, 'i').test(String(guide)));
-  return [...new Set([...brandFonts.map((f) => (typeof f === 'string' ? f : f?.family)).filter(Boolean), ...named, ...DEFAULT_FONTS])].slice(0, 12);
+  const uploads = brand.filter((f) => f.source === 'upload' && f.files?.length);
+  const google = [...new Set([...brand.filter((f) => f.source !== 'upload').map((f) => f.family), ...(brand.length ? [] : named), ...DEFAULT_FONTS.slice(0, brand.length ? 2 : 7)])]
+    .filter((f) => !uploads.some((u) => u.family.toLowerCase() === f.toLowerCase()));
+  return { families: [...uploads.map((f) => f.family), ...google].slice(0, 12), google: google.slice(0, 10), uploads, roles: fontRolesText(brand) };
+}
+
+/** @font-face rules for uploaded brand fonts, with the files inlined (the render can't reach our storage). */
+export function fontFaceCss(faces) {
+  return faces.map((f) => `@font-face{font-family:'${f.family.replace(/'/g, '')}';src:url(data:${f.mime};base64,${f.data}) format('${({ woff2: 'woff2', woff: 'woff', ttf: 'truetype', otf: 'opentype' })[f.format] || 'woff2'}');font-weight:${f.weight};font-style:${f.style};font-display:block}`).join('');
 }
 
 /* ---------- Chat edits: one design, one change ---------- */
@@ -232,7 +237,7 @@ export function editText({ ctx, fonts }) {
 BRAND COLORS: ${(c.colors || []).map((x) => `${x.name || ''} ${x.hex}`.trim()).join(', ') || '(see style guide)'}
 BRAND NOTES:
 ${c.brand_text || '(none)'}
-ALLOWED FONTS: ${fonts.join(', ')}
+ALLOWED FONTS: ${fonts.families.join(', ')}${fonts.roles ? `\nBRAND FONT ROLES: ${fonts.roles}` : ''}
 STYLE GUIDE:
 ${String(ctx.style.guide || '(none)').slice(0, 6000)}
 ${ctx.rules.avoid ? `NEVER mention or claim: ${ctx.rules.avoid}\n` : ''}

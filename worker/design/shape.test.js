@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { better, buildDocument, designFonts, extractHtml, extractJson, fillPlaceholders, layoutFor, layoutProblems, rationaleOf, safeHtml } from './shape.js';
+import { better, buildDocument, designFonts, fontFaceCss, extractHtml, extractJson, fillPlaceholders, layoutFor, layoutProblems, rationaleOf, safeHtml } from './shape.js';
 
 describe('design helpers', () => {
   it('reads JSON and HTML from model replies', () => {
@@ -25,7 +25,11 @@ describe('design helpers', () => {
     expect(p).toContain('cta leaves the canvas');
   });
   it('picks fonts and layouts', () => {
-    expect(designFonts([{ family: 'Brand Sans' }], '## Typography\nHeadlines in Bebas Neue, body in open sans.').slice(0, 3)).toEqual(['Brand Sans', 'Open Sans', 'Bebas Neue']);
+    expect(designFonts([], '## Typography\nHeadlines in Bebas Neue, body in open sans.').families.slice(0, 2)).toEqual(['Bebas Neue', 'Open Sans']);
+    const brand = designFonts([{ family: 'Gotham', source: 'upload', role: 'headline', files: [{ key: 'k', weight: 700 }] }, { family: 'Inter', source: 'google', role: 'body' }], 'Use Lato');
+    expect(brand.families).toEqual(['Gotham', 'Inter', 'Montserrat']);
+    expect(brand.google).toEqual(['Inter', 'Montserrat']);
+    expect(brand.roles).toBe("headlines in 'Gotham'; body text in 'Inter'");
     expect(layoutFor(0)).not.toBe(layoutFor(1));
     expect(layoutFor(4)).toBe(layoutFor(0));
     expect(better({ score: 7 }, { score: 6 }).score).toBe(7);
@@ -42,5 +46,14 @@ describe('chat edits', () => {
   });
   it('only auto-fixes collisions and clipping', () => {
     expect(seriousProblems(['logo overlaps headline', 'cta is inside the outer 76px safe margin', 'body leaves the canvas'])).toEqual(['logo overlaps headline', 'body leaves the canvas']);
+  });
+});
+
+describe('uploaded fonts', () => {
+  it('inlines font files as @font-face rules', () => {
+    const css = fontFaceCss([{ family: 'Gotham', weight: 700, style: 'normal', format: 'otf', mime: 'font/otf', data: 'AAA' }]);
+    expect(css).toContain("font-family:'Gotham'");
+    expect(css).toContain("format('opentype')");
+    expect(buildDocument('<html><head></head><body></body></html>', {}, ['Inter'], css)).toContain('@font-face');
   });
 });

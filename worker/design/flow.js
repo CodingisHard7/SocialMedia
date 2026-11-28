@@ -13,7 +13,7 @@ import puppeteer from '@cloudflare/puppeteer';
 import { mediaKey } from '../media.js';
 import { generatePhoto, imagePart, toBase64, visionChat } from './ai.js';
 import {
-  better, buildDocument, CRITIQUE_SYSTEM, critiqueText, designBrief, designFonts, designSystem, EDIT_SYSTEM, editText, extractHtml, extractJson,
+  better, buildDocument, CRITIQUE_SYSTEM, fontFaceCss, critiqueText, designBrief, designFonts, designSystem, EDIT_SYSTEM, editText, extractHtml, extractJson,
   fixText, GUIDE_SYSTEM, guideText, H, layoutFor, layoutProblems, parseEdit, PHOTO_PROMPT_SYSTEM, photoPromptText, rationaleOf, reviseText,
   seriousProblems, W,
 } from './shape.js';
@@ -71,9 +71,24 @@ async function lockDown(page) {
 }
 
 /** Render a design to PNG (for the post) and JPEG (for the review), and measure its layout. */
+/** The client's uploaded font files, inlined as @font-face rules (up to ~4 MB in total). */
+async function uploadedFaces(env, uploads) {
+  const faces = []; let total = 0;
+  for (const f of uploads) {
+    for (const file of f.files || []) {
+      const obj = await env.MEDIA.get(file.key);
+      if (!obj) continue;
+      const bytes = new Uint8Array(await obj.arrayBuffer());
+      if ((total += bytes.length) > 4 * 1024 * 1024) break;
+      faces.push({ family: f.family, weight: file.weight, style: file.style, format: file.format, mime: `font/${file.format}`, data: toBase64(bytes) });
+    }
+  }
+  return fontFaceCss(faces);
+}
+
 async function render(env, html, { photo, logo, fonts }) {
-  const [p, l] = await Promise.all([bytesOf(env, photo), bytesOf(env, logo)]);
-  const doc = buildDocument(html, { PHOTO: `data:image/jpeg;base64,${toBase64(p)}`, LOGO: `data:image/png;base64,${toBase64(l)}` }, fonts);
+  const [p, l, faces] = await Promise.all([bytesOf(env, photo), bytesOf(env, logo), uploadedFaces(env, fonts.uploads)]);
+  const doc = buildDocument(html, { PHOTO: `data:image/jpeg;base64,${toBase64(p)}`, LOGO: `data:image/png;base64,${toBase64(l)}` }, fonts.google, faces);
   const browser = await puppeteer.launch(env.BROWSER);
   try {
     const page = await browser.newPage();
@@ -220,7 +235,7 @@ export class DesignFlow extends WorkflowEntrypoint {
       const { design } = await call('access', { step: 'Designing the layout' });
       const parts = [...await refParts(5), imagePart(await bytesOf(env, tmp('photo-small.jpg'))),
         { type: 'text', text: designBrief({ ctx, layout: layoutFor(ctx.attempt), hasRefs: prep.refs.length > 0 }) }];
-      const r = await visionChat(design, { system: designSystem({ fonts }), parts, maxTokens: 24000 });
+      const r = await visionChat(design, { system: designSystem({ fonts: fonts.families, roles: fonts.roles }), parts, maxTokens: 24000 });
       await this.usage(call, design, r, { first: !generated });
       return { html: extractHtml(r.text), rationale: rationaleOf(r.text) };
     });
@@ -250,7 +265,7 @@ export class DesignFlow extends WorkflowEntrypoint {
       html = await step.do(`revise ${round}`, STEP, async () => {
         const { design } = await call('access', { step: 'Improving the design' });
         const parts = [...await refParts(3), imagePart(await bytesOf(env, shot.jpg)), { type: 'text', text: reviseText({ review, problems: shot.problems, html }) }];
-        const r = await visionChat(design, { system: designSystem({ fonts }), parts, maxTokens: 24000 });
+        const r = await visionChat(design, { system: designSystem({ fonts: fonts.families, roles: fonts.roles }), parts, maxTokens: 24000 });
         await this.usage(call, design, r);
         return extractHtml(r.text);
       });
@@ -375,7 +390,7 @@ export class DesignFlow extends WorkflowEntrypoint {
       const parts = [
         ...await Promise.all(refs.map(async (k) => imagePart(await bytesOf(env, k)))),
         ...(site ? [imagePart(await bytesOf(env, site.small))] : []),
-        { type: 'text', text: guideText({ name: ctx.client.name, brandText: ctx.client.brand_text, refCount: refs.length, site }) },
+        { type: 'text', text: guideText({ name: ctx.client.name, brandText: ctx.client.brand_text, refCount: refs.length, site, fontsText: designFonts(ctx.client.fonts).roles }) },
       ];
       const r = await visionChat(design, { system: GUIDE_SYSTEM, parts, maxTokens: 12000 });
       await this.usage(call, design, r, { first: true });

@@ -27,6 +27,20 @@ export async function uploadMedia(clientId, file) {
   return res.json();
 }
 
+/** Upload a font file. Browsers often don't know a font's type, so it comes from the extension. */
+export async function uploadFont(clientId, file) {
+  const ext = String(file.name).split('.').pop().toLowerCase();
+  const type = { woff2: 'font/woff2', woff: 'font/woff', ttf: 'font/ttf', otf: 'font/otf' }[ext];
+  if (!type) throw new Error('Use a WOFF2, WOFF, TTF or OTF font file.');
+  const res = await fetch(`/api/media?client=${encodeURIComponent(clientId)}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${await token()}`, 'Content-Type': type, 'X-File-Name': encodeURIComponent(file.name) },
+    body: file,
+  });
+  if (!res.ok) throw new Error(await readError(res));
+  return res.json();
+}
+
 export async function deleteMedia(key) {
   const res = await fetch(`/api/media?key=${encodeURIComponent(key)}`, { method: 'DELETE', headers: { Authorization: `Bearer ${await token()}` } });
   if (!res.ok) throw new Error(await readError(res));
