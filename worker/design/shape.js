@@ -113,7 +113,19 @@ Hard rules:
 Think like a designer: hierarchy, a grid, consistent margins, breathing room, one focal point.`;
 }
 
-export function designBrief({ ctx, layout, hasRefs }) {
+/** How to frame the client's own photo (crop, zoom, position) instead of just filling the space. */
+export function photoFraming(photo) {
+  if (!photo?.own) return '';
+  const size = photo.width && photo.height ? ` It is ${photo.width}×${photo.height} px (${photo.width > photo.height * 1.05 ? 'landscape' : photo.height > photo.width * 1.05 ? 'portrait' : 'square'}); the canvas is portrait ${W}×${H}.` : '';
+  return `
+PHOTO: this is the client's own photo, so frame it like a photo editor would.${size}
+- Put it in <img src="{{PHOTO}}" data-photo> inside a box with overflow:hidden, object-fit: cover.
+- Choose object-position so the main subject (the person, the dish, the product) is fully visible and sits away from the text.
+- Zoom in when it helps (transform: scale(1.05–1.6) with a matching transform-origin) to cut clutter, empty edges or distractions. Never zoom so far that the photo looks soft.
+- Never stretch, flip, recolor or add filters to it, and never crop through the subject (heads, hands, the food).`;
+}
+
+export function designBrief({ ctx, layout, hasRefs, photo = null }) {
   const c = ctx.client; const p = ctx.post;
   const website = String(c.website || '').replace(/^https?:\/\//, '').replace(/\/$/, '');
   return `CLIENT: ${c.name}
@@ -133,6 +145,7 @@ Type: ${p.post_type || '-'} · Topic: ${p.topic || '-'}
 Working headline: ${p.headline || '-'}
 Caption (published under the post, NOT on the graphic): ${String(p.caption || '-').slice(0, 1500)}
 Art direction note: ${p.visual_notes || '-'}
+${photoFraming(photo)}
 
 YOUR TASK: ${layout} Use {{PHOTO}} as the main image. Write the on-graphic copy yourself (rewrite the headline if a punchier one fits the client's voice).
 Return a one-line design rationale, then the HTML in a \`\`\`html block.`;
@@ -140,11 +153,11 @@ Return a one-line design rationale, then the HTML in a \`\`\`html block.`;
 
 export const CRITIQUE_SYSTEM = 'You are the client\'s art director reviewing a designer\'s social graphic before it goes to the client. Be demanding and concrete.';
 
-export function critiqueText({ ctx, problems, hasRefs }) {
+export function critiqueText({ ctx, problems, hasRefs, ownPhoto = false }) {
   return `The last image is the designer's render (${W}×${H}) for: "${ctx.post.topic || ctx.post.headline}". Measured layout problems (computed, treat as real): ${JSON.stringify(problems)}.
 
 Judge it as a finished post${hasRefs ? ' in this client\'s feed (the first images)' : ' for this brand'}: readability at phone size, hierarchy, alignment and margins, text/photo collisions, contrast, whether the photo stays visible and alive, copy quality, anything clipped, missing images or broken placeholders, polish.
-Also judge the photo on its own, apart from the layout: is it a good, believable photo for this post and brand ("photo_ok")?
+${ownPhoto ? 'The photo is the client\'s own and must stay: judge only how it is framed (is the subject fully visible, well placed and not cut off; is the crop or zoom too tight or too loose). Set "photo_ok" to true.' : 'Also judge the photo on its own, apart from the layout: is it a good, believable photo for this post and brand ("photo_ok")?'}
 Return JSON only: {"score": 1-10, "issues": ["specific, actionable"], "verdict": "ship" | "revise", "photo_ok": true | false}. 9+ only if you would send it to the client as is.`;
 }
 

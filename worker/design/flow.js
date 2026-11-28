@@ -181,18 +181,21 @@ export class DesignFlow extends WorkflowEntrypoint {
       const logoObj = ctx.client.logo?.key && await env.MEDIA.get(ctx.client.logo.key);
       if (!logoObj) throw new Error('The client\'s logo couldn\'t be read. Upload it again in Client settings → Brand.');
       await env.MEDIA.put(tmp('logo.png'), await shrink(env, logoObj.body, { width: 800, height: 800, format: 'image/png' }));
-      let photo = null;
+      let photo = null; let size = null;
       if (ctx.post.photos[0]) {
         const obj = await env.MEDIA.get(ctx.post.photos[0]);
+        if (!obj && ctx.photo_mode === 'own') throw new Error('That photo is gone. Pick it again.');
         if (obj) {
           const original = new Uint8Array(await obj.arrayBuffer());
+          size = await env.IMAGES.info(new Response(original).body).then((i) => ({ width: i.width, height: i.height })).catch(() => null);
           await env.MEDIA.put(tmp('photo.jpg'), await shrink(env, original, { width: 1600, height: 1600, quality: 86 }));
           await env.MEDIA.put(tmp('photo-small.jpg'), await shrink(env, original, { width: 512 }));
           photo = ctx.post.photos[0];
         }
       }
-      return { refs, photo };
+      return { refs, photo, size };
     });
+    const ownPhoto = Boolean(prep.photo);
 
     let photoKey = prep.photo;
     let photoAi = false;
@@ -235,7 +238,7 @@ export class DesignFlow extends WorkflowEntrypoint {
     const first = await step.do('design', STEP, async () => {
       const { design } = await call('access', { step: 'Designing the layout' });
       const parts = [...await refParts(5), imagePart(await bytesOf(env, tmp('photo-small.jpg'))),
-        { type: 'text', text: designBrief({ ctx, layout: layoutFor(ctx.attempt), hasRefs: prep.refs.length > 0 }) }];
+        { type: 'text', text: designBrief({ ctx, layout: layoutFor(ctx.attempt), hasRefs: prep.refs.length > 0, photo: { own: ownPhoto, ...(prep.size || {}) } }) }];
       const r = await visionChat(design, { system: designSystem({ fonts: fonts.families, roles: fonts.roles }), parts, maxTokens: 24000 });
       await this.usage(call, design, r, { first: !generated });
       return { html: extractHtml(r.text), rationale: rationaleOf(r.text) };
@@ -252,11 +255,11 @@ export class DesignFlow extends WorkflowEntrypoint {
       });
       const review = await step.do(`review ${round}`, STEP, async () => {
         const { design } = await call('access', { step: round === 1 ? 'Reviewing the design' : 'Reviewing the changes' });
-        const parts = [...await refParts(3), imagePart(await bytesOf(env, shot.jpg)), { type: 'text', text: critiqueText({ ctx, problems: shot.problems, hasRefs: prep.refs.length > 0 }) }];
+        const parts = [...await refParts(3), imagePart(await bytesOf(env, shot.jpg)), { type: 'text', text: critiqueText({ ctx, problems: shot.problems, hasRefs: prep.refs.length > 0, ownPhoto }) }];
         const r = await visionChat(design, { system: CRITIQUE_SYSTEM, parts, maxTokens: 6000 });
         await this.usage(call, design, r);
         const j = extractJson(r.text);
-        return { score: Number(j.score) || 0, issues: (Array.isArray(j.issues) ? j.issues : []).map(String).slice(0, 12), verdict: j.verdict === 'ship' ? 'ship' : 'revise', photoOk: j.photo_ok !== false };
+        return { score: Number(j.score) || 0, issues: (Array.isArray(j.issues) ? j.issues : []).map(String).slice(0, 12), verdict: j.verdict === 'ship' ? 'ship' : 'revise', photoOk: ownPhoto || j.photo_ok !== false };
       });
       // Measured overlaps are real defects: they cost points and block "ship" even if the reviewer missed them.
       const overlaps = shot.problems.filter((p) => p.includes('overlaps')).length;

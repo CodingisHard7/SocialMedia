@@ -69,6 +69,7 @@ export const backend = {
       new_design_model: designModel || null, new_design_input: Number(designInput) || 0, new_design_output: Number(designOutput) || 0,
       new_image_model: imageModel || null, new_image_price: Number(imagePrice) || 0,
     })),
+    saveDriveConfig: async ({ clientId, apiKey, appId }) => unwrap(await db().rpc('admin_save_drive_config', { new_client_id: clientId || null, new_api_key: apiKey || null, new_app_id: appId || null })),
     testAi: async () => unwrap(await invokeEdgeFunction(db(), 'ai/test', {})),
     users: async (days = 30) => unwrap(await db().rpc('admin_user_overview', { days })),
     usageByFeature: async (days = 30) => unwrap(await db().rpc('admin_usage_by_feature', { days })),
@@ -76,6 +77,9 @@ export const backend = {
     setAccess: async (userId, unlimited, extendTrialDays = 0) => unwrap(await db().rpc('admin_set_access', { target_user_id: userId, unlimited, extend_trial_days: extendTrialDays })),
   },
 
+  drive: {
+    config: async () => unwrap(await db().rpc('drive_config')) || { ready: false },
+  },
   styles: {
     async get(clientId) {
       return unwrap(await db().from('client_styles').select('*').eq('client_id', clientId).maybeSingle());
@@ -96,7 +100,7 @@ export const backend = {
   design: {
     start: startDesign,
     async runs(postId) {
-      return unwrap(await db().from('design_runs').select('id, kind, parent_id, instruction, reply, status, step, png_key, photo_key, score, issues, rationale, error, photo_ai, photo_ok, created_at')
+      return unwrap(await db().from('design_runs').select('id, kind, parent_id, instruction, reply, status, step, png_key, photo_key, photo_mode, score, issues, rationale, error, photo_ai, photo_ok, created_at')
         .eq('post_id', postId).in('kind', ['design', 'edit', 'manual']).order('created_at', { ascending: false }).limit(60));
     },
     /** Recent design runs for a client's posts, newest first (for the calendar badges). */

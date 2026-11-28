@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ChevronLeft, ChevronRight, Film, Loader2, Upload, X } from 'lucide-react';
 import { ACCEPT, isVideo, mediaUrl, uploadMedia } from '@/lib/media';
+import DriveButton from './DriveButton';
 
 /**
  * A post's images or video. Files upload straight away; the list is saved with the post.
@@ -68,6 +69,7 @@ export default function MediaSection({ clientId, media, onChange, onUploaded }) 
         <input type="file" accept={ACCEPT} multiple={!hasVideo} className="sr-only" disabled={busy}
           onChange={(e) => { const files = [...(e.target.files || [])]; e.target.value = ''; upload(files); }} />
       </label>
+      <DriveButton multiple videos disabled={busy} onFiles={upload} onError={setError} label={media.length && !hasVideo ? 'Add from Google Drive' : 'From Google Drive'} />
       {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
     </div>
   );

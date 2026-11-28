@@ -57,3 +57,16 @@ describe('uploaded fonts', () => {
     expect(buildDocument('<html><head></head><body></body></html>', {}, ['Inter'], css)).toContain('@font-face');
   });
 });
+
+describe('photoFraming', () => {
+  it('is empty for AI photos', async () => {
+    const { photoFraming } = await import('./shape.js');
+    expect(photoFraming({ own: false })).toBe('');
+  });
+  it('tells the designer the shape of the client photo', async () => {
+    const { photoFraming } = await import('./shape.js');
+    const t = photoFraming({ own: true, width: 4000, height: 3000 });
+    expect(t).toContain('landscape');
+    expect(t).toContain('data-photo');
+  });
+});

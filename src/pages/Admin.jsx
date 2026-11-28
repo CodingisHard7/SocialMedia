@@ -108,6 +108,7 @@ function AiSetup() {
         </form>
       </Card>
       <DesignSetup data={data} />
+      <DriveSetup />
     </div>
   );
 }
@@ -142,6 +143,33 @@ function DesignSetup({ data }) {
         </Field>
         <Field label="$ per AI photo" htmlFor="i-price"><Input id="i-price" inputMode="decimal" value={form.imagePrice || ''} onChange={(e) => set({ imagePrice: e.target.value })} className="h-11 text-base" /></Field>
         <Button type="submit" className="h-11 w-full sm:w-auto" disabled={save.isPending}>{save.isPending && <Loader2 className="h-4 w-4 animate-spin" />}Save design AI</Button>
+      </form>
+    </Card>
+  );
+}
+
+function DriveSetup() {
+  const queryClient = useQueryClient();
+  const { data } = useQuery({ queryKey: ['drive-config'], queryFn: backend.drive.config });
+  const [form, setForm] = useState({ clientId: '', apiKey: '', appId: '' });
+  useEffect(() => { if (data) setForm({ clientId: data.client_id || '', apiKey: data.api_key || '', appId: data.app_id || '' }); }, [data]);
+  const save = useMutation({
+    mutationFn: () => backend.admin.saveDriveConfig(form),
+    onSuccess: (next) => { queryClient.setQueryData(['drive-config'], next); toast({ title: next?.ready ? 'Google Drive is on' : 'Google Drive saved' }); },
+    onError: fail('Could not save'),
+  });
+  const field = (key, label, hint, placeholder) => (
+    <Field label={label} htmlFor={`g-${key}`} hint={hint}>
+      <Input id={`g-${key}`} value={form[key]} onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))} placeholder={placeholder} className="h-11 text-base" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+    </Field>
+  );
+  return (
+    <Card title="Google Drive" description={data?.ready ? 'On: users can bring photos and videos in from their Google Drive.' : 'Off until all three are filled in. Users then get a "From Google Drive" button wherever they add photos.'}>
+      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+        {field('clientId', 'OAuth client ID', 'Google Cloud → APIs & Services → Credentials → your Web client.', '1234…apps.googleusercontent.com')}
+        {field('apiKey', 'API key', 'Credentials → Create credentials → API key, limited to the Google Picker API.', 'AIza…')}
+        {field('appId', 'Project number', 'Google Cloud → the project\'s Dashboard (numbers only).', '123456789012')}
+        <Button type="submit" className="h-11 w-full sm:w-auto" disabled={save.isPending}>{save.isPending && <Loader2 className="h-4 w-4 animate-spin" />}Save Google Drive</Button>
       </form>
     </Card>
   );
