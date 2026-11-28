@@ -5,19 +5,21 @@
  */
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Check, Loader2, RefreshCw, Sparkles } from 'lucide-react';
+import { AlertTriangle, Check, Expand, Loader2, RefreshCw, Sparkles } from 'lucide-react';
 import { backend } from '@/api/backend';
 import { useEntitlement } from '@/hooks/useEntitlement';
 import { Button } from '@/components/ui/button';
 import { DESIGN_CREDITS, unsavedForDesign, withDesign } from '@/lib/design';
 import { mediaUrl } from '@/lib/media';
 import { cn } from '@/lib/utils';
+import ImageViewer from './ImageViewer';
 
 export default function DesignSection({ clientId, post, form, onUse }) {
   const queryClient = useQueryClient();
   const { data: entitlement } = useEntitlement();
   const [picked, setPicked] = useState(null);
   const [error, setError] = useState('');
+  const [viewing, setViewing] = useState(false);
   const { data: runs = [] } = useQuery({
     queryKey: ['design-runs', post.id],
     queryFn: () => backend.design.runs(post.id),
@@ -65,8 +67,18 @@ export default function DesignSection({ clientId, post, form, onUse }) {
 
       {shown && (
         <div className="space-y-2">
-          <img src={mediaUrl(shown.png_key)} alt="AI design for this post" className="mx-auto w-full max-w-sm rounded-lg border bg-muted" style={{ aspectRatio: '4 / 5' }} />
+          <button type="button" onClick={() => setViewing(true)} aria-label="View full screen" className="group relative mx-auto block w-full max-w-sm">
+            <img src={mediaUrl(shown.png_key)} alt="AI design for this post" className="w-full rounded-lg border bg-muted" style={{ aspectRatio: '4 / 5' }} />
+            <span className="absolute bottom-2 right-2 inline-flex h-9 w-9 items-center justify-center rounded-full bg-black/60 text-white"><Expand className="h-4 w-4" aria-hidden="true" /></span>
+          </button>
+          <ImageViewer src={mediaUrl(shown.png_key)} alt="AI design for this post" open={viewing} onOpenChange={setViewing} />
           {shown.rationale && <p className="mx-auto max-w-sm text-xs text-muted-foreground">{shown.rationale}</p>}
+          {shown.score != null && (
+            <details className="mx-auto max-w-sm rounded-lg border bg-background p-2.5 text-xs">
+              <summary className="cursor-pointer font-medium">AI review: {shown.score}/10{shown.score < 7 ? ' · needs work' : ''}</summary>
+              {shown.issues?.length ? <ul className="mt-2 list-disc space-y-1 pl-4 text-muted-foreground">{shown.issues.slice(0, 6).map((i) => <li key={i}>{i}</li>)}</ul> : <p className="mt-2 text-muted-foreground">No issues found.</p>}
+            </details>
+          )}
           {ready.length > 1 && (
             <div className="mx-auto flex max-w-sm gap-2 overflow-x-auto pb-1" role="radiogroup" aria-label="Earlier designs">
               {ready.map((r, i) => (

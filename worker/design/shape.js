@@ -101,6 +101,9 @@ Hard rules:
 - Fonts: only these families, already loaded (do not add font links): ${fonts.map((f) => `'${f}'`).join(', ')}.
 - Images only from these placeholders, used literally: {{PHOTO}} (the photo for this post) and {{LOGO}} (the client's logo). Use <img> or CSS background-image with object-fit / background-size cover and a chosen focal position. Keep the logo at its natural aspect ratio; put it on a calm area or a small panel so it stays legible.
 - No scripts, no external links, no other images.
+- Safe margins: keep every text block, the logo and any button at least 80px from every edge of the canvas. Only the photo and background shapes may run to the edge.
+- The logo gets its own reserved corner with at least 40px of clear space around it. No headline, kicker or other text may sit in the same corner or touch that clear space. Keep it modest: about 160–260px wide.
+- Leave at least 32px between separate text blocks; nothing may overlap except text on top of the photo or a background shape.
 - Every text block and the logo carry data-role: "headline", "body", "cta", "logo", "kicker", "list"… and every text element also carries data-edit="text".
 - Follow the client's rules for text on the graphic. Never put prices, phone numbers or emoji on the graphic unless the style guide says the client does. Text must read on a phone: headline ≥ 64px, body ≥ 30px.
 - Strong contrast for text, never colliding with the photo's subject, but keep the photo alive like the client's real posts: gradients only where text sits (up to ~85% black there), the rest of the photo at most ~25% darkened. A flat near-black frame is a failure.
@@ -146,7 +149,7 @@ export function reviseText({ review, problems, html }) {
 ${JSON.stringify(review)}
 Measured problems: ${JSON.stringify(problems)}
 
-Fix every issue; keep what works. Current HTML:
+Fix every issue; keep what works. Overlaps and safe-margin problems are mandatory fixes: if something doesn't fit, make the text shorter or smaller rather than crowding. Current HTML:
 \`\`\`html
 ${html}
 \`\`\`

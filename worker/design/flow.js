@@ -224,8 +224,11 @@ export class DesignFlow extends WorkflowEntrypoint {
         const j = extractJson(r.text);
         return { score: Number(j.score) || 0, issues: (Array.isArray(j.issues) ? j.issues : []).map(String).slice(0, 12), verdict: j.verdict === 'ship' ? 'ship' : 'revise' };
       });
-      best = better(best, { html, png: shot.png, score: review.score, issues: review.issues });
-      if (review.verdict === 'ship' || review.score >= 9 || round === 3) break;
+      // Measured overlaps are real defects: they cost points and block "ship" even if the reviewer missed them.
+      const overlaps = shot.problems.filter((p) => p.includes('overlaps')).length;
+      const score = Math.max(0, review.score - Math.min(3, overlaps * 2));
+      best = better(best, { html, png: shot.png, score, issues: review.issues });
+      if (((review.verdict === 'ship' || review.score >= 9) && !overlaps) || round === 3) break;
       html = await step.do(`revise ${round}`, STEP, async () => {
         const { design } = await call('access', { step: 'Improving the design' });
         const parts = [...await refParts(3), imagePart(await bytesOf(env, shot.jpg)), { type: 'text', text: reviseText({ review, problems: shot.problems, html }) }];
