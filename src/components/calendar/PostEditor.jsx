@@ -87,7 +87,7 @@ export default function PostEditor({ clientId, post, rules, open, onClose, onSav
           </DialogHeader>
 
           <div className="min-h-0 flex-1 overflow-y-auto">
-            <div className="grid lg:grid-cols-[minmax(0,1fr)_380px]">
+            <div className="grid grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1fr)_380px]">
               <div className="space-y-5 p-4 sm:p-6 lg:border-r">
                 <WriteWithAi clientId={clientId} form={f} onApply={(patch) => up(patch)} />
                 <Field label="Topic" htmlFor="topic"><Input id="topic" value={f.topic} maxLength={200} onChange={(e) => up({ topic: e.target.value })} /></Field>

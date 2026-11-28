@@ -58,7 +58,7 @@ export default function DesignSection({ clientId, post, form, onUse }) {
   const keepsPhoto = lastAiPhoto && lastAiPhoto.photo_ok !== false;
 
   return (
-    <section className="space-y-3 rounded-xl border bg-gradient-to-br from-accent/40 to-transparent p-3 sm:p-4" aria-label="Design with AI">
+    <section className="min-w-0 space-y-3 rounded-xl border bg-gradient-to-br from-accent/40 to-transparent p-3 sm:p-4" aria-label="Design with AI">
       <div className="flex items-start gap-2">
         <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
         <div className="min-w-0">
