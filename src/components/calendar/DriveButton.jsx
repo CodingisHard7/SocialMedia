@@ -20,6 +20,9 @@ export function DriveIcon({ className }) {
   );
 }
 
+/** Phones and tablets: Google's in-page picker works poorly there, but their own file picker lists Google Drive. */
+export const isTouchDevice = () => typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
+
 export function useDrive() {
   return useQuery({ queryKey: ['drive-config'], queryFn: backend.drive.config, staleTime: 10 * 60_000 }).data;
 }
@@ -27,7 +30,16 @@ export function useDrive() {
 export default function DriveButton({ multiple = false, videos = false, disabled = false, onFiles, onError, className, label = 'From Google Drive' }) {
   const config = useDrive();
   const [busy, setBusy] = useState('');
-  useEffect(() => { preloadDrive(config); }, [config]);
+  const touch = isTouchDevice();
+  useEffect(() => { if (!touch) preloadDrive(config); }, [config, touch]);
+  if (touch) {
+    return (
+      <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
+        <DriveIcon className="mt-px h-3.5 w-3.5 shrink-0" />
+        <span>Photos in Google Drive? Tap Upload, then choose Google Drive in your phone&apos;s file picker (on iPhone: Choose File → Browse → Drive).</span>
+      </p>
+    );
+  }
   if (!config?.ready) return null;
 
   const go = async () => {
