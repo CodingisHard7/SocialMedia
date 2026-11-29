@@ -18,7 +18,7 @@ import { Field, Select } from '@/components/forms/Fields';
 import { PROVIDER_LABEL } from '@/lib/ai';
 import { accessLabel, ago, compact, DEFAULT_PRICES, DESIGN_DEFAULTS, FEATURE_LABEL, money, totals } from '@/lib/admin';
 
-const TABS = [['ai', 'AI setup'], ['users', 'Users'], ['usage', 'Usage']];
+const TABS = [['ai', 'AI setup'], ['users', 'Users'], ['usage', 'Usage'], ['requests', 'Requests']];
 const PERIODS = [[7, '7 days'], [30, '30 days'], [90, '90 days'], [365, '12 months']];
 const fail = (title) => (err) => toast({ title, description: err.message, variant: 'destructive' });
 
@@ -190,6 +190,44 @@ function EmailSetup() {
         </Field>
         <Button type="submit" className="h-11 w-full sm:w-auto" disabled={save.isPending}>{save.isPending && <Loader2 className="h-4 w-4 animate-spin" />}Save email settings</Button>
       </form>
+    </Card>
+  );
+}
+
+const REQUEST_STATUS = { new: 'New', invited: 'Invited', declined: 'Declined' };
+
+/** Early access requests from the landing page. Invite people from Supabase (Authentication → Users → Invite). */
+function AccessRequests() {
+  const queryClient = useQueryClient();
+  const { data = [], isLoading } = useQuery({ queryKey: ['access-requests'], queryFn: backend.admin.accessRequests });
+  const set = useMutation({
+    mutationFn: ({ id, status }) => backend.admin.setAccessRequest(id, status),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['access-requests'] }),
+    onError: fail('Could not update'),
+  });
+  if (isLoading) return <Loader2 className="h-5 w-5 animate-spin text-primary" aria-label="Loading" />;
+  return (
+    <Card title="Early access requests" description="From the landing page. To let someone in, invite their email in Supabase (Authentication → Users → Invite user), then mark them Invited here.">
+      {!data.length && <p className="text-sm text-muted-foreground">No requests yet.</p>}
+      <ul className="divide-y">
+        {data.map((r) => (
+          <li key={r.id} className="space-y-1 py-3 text-sm">
+            <div className="flex flex-wrap items-baseline gap-x-2">
+              <span className="font-medium">{r.name}</span>
+              <a href={`mailto:${r.email}`} className="text-primary underline-offset-2 hover:underline">{r.email}</a>
+              <span className="text-xs text-muted-foreground">{ago(r.created_at)}</span>
+            </div>
+            {(r.business || r.clients) && <p className="text-muted-foreground">{[r.business, r.clients && `${r.clients} clients`].filter(Boolean).join(', ')}</p>}
+            {r.message && <p className="whitespace-pre-wrap">{r.message}</p>}
+            <div className="flex flex-wrap gap-1.5 pt-1" role="group" aria-label={`Status for ${r.name}`}>
+              {Object.entries(REQUEST_STATUS).map(([k, label]) => (
+                <button key={k} type="button" aria-pressed={r.status === k} disabled={set.isPending} onClick={() => set.mutate({ id: r.id, status: k })}
+                  className={`h-9 rounded-full border px-3 text-xs ${r.status === k ? 'border-foreground bg-foreground text-background' : 'bg-background'}`}>{label}</button>
+              ))}
+            </div>
+          </li>
+        ))}
+      </ul>
     </Card>
   );
 }
@@ -394,13 +432,13 @@ export default function Admin() {
   const tab = TABS.some(([k]) => k === params.get('tab')) ? params.get('tab') : 'ai';
   const [days, setDays] = useState(30);
   if (isLoading) return <Loader2 className="h-5 w-5 animate-spin text-primary" aria-label="Loading" />;
-  if (!checked) return <Navigate to="/" replace />;
+  if (!checked) return <Navigate to="/clients" replace />;
   return (
     <div className="mx-auto max-w-3xl">
       <h1 className="text-2xl font-semibold">Admin</h1>
       <Tabs value={tab} onValueChange={(v) => setParams({ tab: v }, { replace: true })} className="mt-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <TabsList className="grid w-full grid-cols-3 sm:w-auto">{TABS.map(([k, l]) => <TabsTrigger key={k} value={k} className="min-h-[40px]">{l}</TabsTrigger>)}</TabsList>
+          <TabsList className="grid w-full grid-cols-4 sm:w-auto">{TABS.map(([k, l]) => <TabsTrigger key={k} value={k} className="min-h-[40px]">{l}</TabsTrigger>)}</TabsList>
           {tab !== 'ai' && (
             <Select id="admin-period" value={String(days)} onChange={(v) => setDays(Number(v))} className="h-11 text-base sm:w-40">
               {PERIODS.map(([d, l]) => <option key={d} value={d}>Last {l}</option>)}
@@ -411,6 +449,7 @@ export default function Admin() {
           <TabsContent value="ai" className="mt-0"><AiSetup /></TabsContent>
           <TabsContent value="users" className="mt-0"><Users days={days} /></TabsContent>
           <TabsContent value="usage" className="mt-0"><Usage days={days} /></TabsContent>
+          <TabsContent value="requests" className="mt-0"><AccessRequests /></TabsContent>
         </div>
       </Tabs>
     </div>

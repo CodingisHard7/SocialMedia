@@ -73,6 +73,8 @@ export const backend = {
     emailConfig: async () => unwrap(await db().rpc('admin_email_config')),
     postingConfig: async () => unwrap(await db().rpc('admin_posting_config')),
     savePostingConfig: async (key) => unwrap(await db().rpc('admin_save_posting_config', { new_key: key || null })),
+    accessRequests: async () => unwrap(await db().rpc('admin_access_requests')),
+    setAccessRequest: async (id, status) => unwrap(await db().rpc('admin_set_access_request', { target_id: id, new_status: status })),
     setupPostingWebhook: async () => unwrap(await invokeEdgeFunction(db(), 'posting/setup', {})),
     saveEmailConfig: async ({ accountId, mailFrom, token }) => unwrap(await db().rpc('admin_save_email_config', { new_account_id: accountId || null, new_mail_from: mailFrom || null, new_token: token || null })),
     saveDriveConfig: async ({ clientId, apiKey, appId }) => unwrap(await db().rpc('admin_save_drive_config', { new_client_id: clientId || null, new_api_key: apiKey || null, new_app_id: appId || null })),
@@ -141,6 +143,9 @@ export const backend = {
       return unwrap(await db().from('profiles').update({ full_name: patch.full_name }).eq('id', userId).select().single());
     },
   },
+
+  /** Landing page: "Request early access" (no login). */
+  accessRequest: async (form) => unwrap(await invokeEdgeFunction(db(), 'access-request', form)),
 
   /** Posting through Zernio (see supabase/functions/posting). */
   posting: {

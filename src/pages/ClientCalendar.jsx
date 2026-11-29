@@ -140,7 +140,7 @@ export default function ClientCalendar() {
     <div className="mx-auto max-w-7xl space-y-4 md:space-y-5">
       <header className="flex items-center justify-between gap-3 md:items-end">
         <div className="min-w-0">
-          <Link to="/" className="text-sm text-muted-foreground hover:text-foreground">Clients</Link>
+          <Link to="/clients" className="text-sm text-muted-foreground hover:text-foreground">Clients</Link>
           <h1 className="truncate text-xl font-semibold md:text-2xl">{client.name}</h1>
         </div>
         <div className="flex shrink-0 items-center gap-2">

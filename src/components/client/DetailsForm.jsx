@@ -21,7 +21,7 @@ export default function DetailsForm({ client }) {
   });
   const archive = useMutation({
     mutationFn: () => backend.clients.archive(client.id),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['clients'] }); queryClient.invalidateQueries({ queryKey: ['entitlement'] }); navigate('/'); },
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['clients'] }); queryClient.invalidateQueries({ queryKey: ['entitlement'] }); navigate('/clients'); },
   });
 
   return (

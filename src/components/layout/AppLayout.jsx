@@ -3,7 +3,7 @@
  * a sidebar from tablet width up. Safe areas keep content clear of the notch and home bar.
  */
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { Bell, CalendarDays, LogOut, Settings as SettingsIcon, ShieldCheck, Users } from 'lucide-react';
+import { Bell, CalendarDays, CircleHelp, LogOut, Settings as SettingsIcon, ShieldCheck, Users } from 'lucide-react';
 import { useAuth } from '@/lib/AuthContext';
 import { useEntitlement } from '@/hooks/useEntitlement';
 import { useIsAdmin } from '@/hooks/useIsAdmin';
@@ -13,7 +13,7 @@ import { APP_NAME } from '@/lib/app';
 import { cn } from '@/lib/utils';
 
 const nav = [
-  { to: '/', label: 'Clients', icon: Users, end: false, match: (p) => p === '/' || p.startsWith('/clients') },
+  { to: '/clients', label: 'Clients', icon: Users, end: false, match: (p) => p.startsWith('/clients') },
   { to: '/notifications', label: 'Notifications', icon: Bell, badge: true },
   { to: '/settings', label: 'Settings', icon: SettingsIcon },
 ];
@@ -64,6 +64,9 @@ export default function AppLayout({ children }) {
       <header className="sticky top-0 z-30 flex items-center gap-2 border-b bg-background/95 px-4 pb-2 pt-[calc(0.5rem+env(safe-area-inset-top))] backdrop-blur md:hidden">
         <CalendarDays className="h-5 w-5 text-primary" aria-hidden="true" />
         <span className="font-semibold">{APP_NAME}</span>
+        <NavLink to="/help" aria-label="Help" className="-mr-2 ml-auto inline-flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground">
+          <CircleHelp className="h-5 w-5" aria-hidden="true" />
+        </NavLink>
       </header>
 
       {/* Tablet and up: sidebar */}
@@ -84,6 +87,9 @@ export default function AppLayout({ children }) {
         </nav>
         <div className="mt-auto space-y-3 px-3 pb-4">
           <PlanBadge />
+          <NavLink to="/help" className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground">
+            <CircleHelp className="h-4 w-4" aria-hidden="true" />Help
+          </NavLink>
           <div className="px-1 text-xs text-muted-foreground">
             <p className="truncate" title={user?.email}>{user?.email}</p>
             <button type="button" onClick={handleSignOut} className="mt-2 inline-flex items-center gap-1 hover:text-foreground">

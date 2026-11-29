@@ -2,7 +2,7 @@
   "name": "Mosscal",
   "short_name": "Mosscal",
   "description": "Content calendars for freelance social media managers.",
-  "start_url": "/",
+  "start_url": "/clients",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",

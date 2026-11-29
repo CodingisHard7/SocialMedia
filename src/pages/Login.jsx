@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { safeNext } from '@/lib/safeNext';
+import { SIGNUPS_OPEN } from '@/lib/app';
 
 export default function Login() {
   const navigate = useNavigate();
@@ -30,7 +31,9 @@ export default function Login() {
 
   return (
     <AuthShell title="Welcome back" description="Sign in to manage your clients' content."
-      footer={<>New here? <Link className="font-medium text-primary underline-offset-4 hover:underline" to="/signup">Start a free trial</Link></>}>
+      footer={SIGNUPS_OPEN
+        ? <>New here? <Link className="font-medium text-primary underline-offset-4 hover:underline" to="/signup">Start a free trial</Link></>
+        : <>New here? <Link className="font-medium text-primary underline-offset-4 hover:underline" to="/#early-access">Request early access</Link></>}>
       <GoogleButton next={safeNext(params.get('next'))} />
       <form onSubmit={submit} className="mt-4 space-y-4" aria-busy={loading}>
         <div className="space-y-2">
