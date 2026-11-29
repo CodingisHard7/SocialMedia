@@ -16,7 +16,7 @@
  */
 import { adminClient, authenticatedContext } from '../_shared/auth.ts';
 import { json, handleOptions } from '../_shared/http.ts';
-import { alertEmail, checkAttachment, cleanEmails, clientUpdateEmail, newSinceNotify, cleanApproval, cleanMessage, clientView, isVisible, messageView, toggleReaction, updatesFor } from '../_shared/reviewShape.ts';
+import { alertEmail, checkAttachment, clientUpdateEmail, newSinceNotify, reviewerEmails, cleanApproval, cleanMessage, clientView, isVisible, messageView, toggleReaction, updatesFor } from '../_shared/reviewShape.ts';
 
 class HttpError extends Error { constructor(message: string, public status = 400) { super(message); } }
 // deno-lint-ignore no-explicit-any
@@ -164,21 +164,25 @@ async function notify(req: Request, body: Row) {
     : { data: [] };
   if (!newSinceNotify(post, team || [])) throw new HttpError('The client already has the latest. Make a change or send a message to notify them again.', 409);
   const [{ data: client }, { data: link }, { data: account }] = await Promise.all([
-    db.from('clients').select('id, name, timezone, review_emails').eq('id', post.client_id).single(),
+    db.from('clients').select('id, name, timezone, rules').eq('id', post.client_id).single(),
     db.from('review_links').select('token, enabled').eq('client_id', post.client_id).maybeSingle(),
     db.from('account_settings').select('business_name, brand_color, reply_to_email').eq('user_id', user.id).maybeSingle(),
   ]);
   if (!client) throw new HttpError('Client not found.', 404);
-  const to = cleanEmails(client.review_emails);
-  if (!to.length) throw new HttpError('Add the client\'s email in their Details first.', 409);
+  const reviewers = reviewerEmails(client.rules);
+  if (!reviewers.length) throw new HttpError('Add a reviewer with an email in the client\'s Posting rules first.', 409);
   if (!link?.enabled) throw new HttpError('The review link is turned off. Turn it on in Client review first.', 409);
   const appUrl = (Deno.env.get('APP_URL') || 'https://mosscal.ilanborowski.com').replace(/\/$/, '');
   const when = post.scheduled_for
     ? new Date(post.scheduled_for).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: client.timezone || 'America/New_York' })
     : '';
-  const mail = clientUpdateEmail({ business: account?.business_name || '', clientName: client.name, when, color: account?.brand_color, url: `${appUrl}/review/${link.token}?post=${post.id}` });
-  let sent = 0;
-  for (const address of to) if (await sendEmail({ to: address, ...mail })) sent += 1;
+  const url = `${appUrl}/review/${link.token}?post=${post.id}`;
+  const to: string[] = [];
+  for (const r of reviewers) {
+    const mail = clientUpdateEmail({ business: account?.business_name || '', clientName: client.name, when, color: account?.brand_color, url, name: r.name });
+    if (await sendEmail({ to: r.email, ...mail })) to.push(r.email);
+  }
+  const sent = to.length;
   if (!sent) throw new HttpError('The email didn\'t go out. Check the Email card on the Admin page.', 503);
   const at = new Date().toISOString();
   await db.from('posts').update({ review_notified_at: at, review_notified_version: post.version }).eq('id', post.id);

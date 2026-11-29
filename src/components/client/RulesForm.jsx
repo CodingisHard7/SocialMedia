@@ -147,7 +147,7 @@ export default function RulesForm({ client }) {
         )}
       </FormSection>
 
-      <FormSection title="Reviewers" hint="The people at this client who approve posts. They get the review link in Phase 3; they never need a login.">
+      <FormSection title="Reviewers" hint="The people at this client who approve posts. When you press Notify client on a post, each reviewer with an email gets the update. They never need a login.">
         <Rows rows={r.client_contacts} onChange={(client_contacts) => up({ client_contacts })} addLabel="Add reviewer"
           fields={[{ key: 'name', placeholder: 'Name' }, { key: 'email', placeholder: 'Email', type: 'email' }]} />
       </FormSection>

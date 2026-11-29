@@ -179,9 +179,8 @@ export const backend = {
       const client = unwrap(await db().from('clients').select('*').eq('id', id).single());
       return { ...client, rules: normalizeRules(client.rules), brand: normalizeBrand(client.brand) };
     },
-    async updateDetails(id, { name, website, timezone, reviewEmails }) {
-      const patch = { name: name.trim(), website: normalizeUrl(website), timezone, ...(reviewEmails ? { review_emails: reviewEmails } : {}) };
-      return unwrap(await db().from('clients').update(patch).eq('id', id).select().single());
+    async updateDetails(id, { name, website, timezone }) {
+      return unwrap(await db().from('clients').update({ name: name.trim(), website: normalizeUrl(website), timezone }).eq('id', id).select().single());
     },
     async updateRules(id, rules) {
       const clean = normalizeRules(rules);

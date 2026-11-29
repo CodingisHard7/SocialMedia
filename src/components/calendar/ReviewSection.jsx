@@ -11,7 +11,8 @@ import { useAuth } from '@/lib/AuthContext';
 import { Button } from '@/components/ui/button';
 import { toast } from '@/components/ui/use-toast';
 import { mediaUrl } from '@/lib/media';
-import { notifyState, reviewState } from '@/lib/reviewStatus';
+import { Link } from 'react-router-dom';
+import { notifyState, reviewerEmails, reviewState } from '@/lib/reviewStatus';
 import ChatThread, { Composer } from '@/components/review/ChatThread';
 
 const notifiedLabel = (iso) => new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
@@ -35,7 +36,7 @@ export default function ReviewSection({ post: initial, clientId, dirty = false }
   const { data: messages = [] } = useQuery({ queryKey: ['review-messages', initial.id], queryFn: () => backend.review.messages(initial.id), refetchInterval: 30_000 });
   const { data: profile } = useQuery({ queryKey: ['profile', user.id], queryFn: () => backend.profile.get(user.id) });
   const { data: client } = useQuery({ queryKey: ['client', clientId], queryFn: () => backend.clients.get(clientId) });
-  const clientEmails = client?.review_emails || [];
+  const clientEmails = reviewerEmails(client?.rules);
   const canNotify = notifyState({ post, messages, emails: clientEmails, dirty });
   const state = reviewState(post);
   const unseen = post.review_unseen || 0;
@@ -63,7 +64,7 @@ export default function ReviewSection({ post: initial, clientId, dirty = false }
   const reopen = useMutation({ mutationFn: () => backend.review.reopen(initial.id), onSuccess: () => { refresh(); toast({ title: 'Reopened: the client can comment and approve again' }); }, onError: fail('Could not reopen') });
   const notify = useMutation({
     mutationFn: () => backend.review.notify(initial.id),
-    onSuccess: (r) => { refresh(); toast({ title: `Email sent to ${r.to.length === 1 ? r.to[0] : `${r.sent} people`}` }); },
+    onSuccess: (r) => { refresh(); toast({ title: `Email sent to ${r.sent === 1 ? r.to[0] : `${r.sent} reviewers`}` }); },
     onError: fail('Could not notify the client'),
   });
   const myName = profile?.full_name || user.email.split('@')[0];
@@ -110,7 +111,7 @@ export default function ReviewSection({ post: initial, clientId, dirty = false }
       </div>
       {state.key !== 'not_shared' && client && (
         <p className="text-xs text-muted-foreground">
-          {canNotify.reason === 'no_email' && 'To use Notify client, add the client\'s email in their Details tab.'}
+          {canNotify.reason === 'no_email' && <>To use Notify client, add a reviewer with an email in <Link to={`/clients/${clientId}/settings?tab=rules`} className="underline underline-offset-2">Posting rules → Reviewers</Link>.</>}
           {canNotify.reason === 'unsaved' && 'Save your changes to notify the client.'}
           {canNotify.reason === 'up_to_date' && `Client notified ${notifiedLabel(post.review_notified_at)}. Make a change or send a message to notify them again.`}
           {canNotify.can && post.review_notified_at && `Client last notified ${notifiedLabel(post.review_notified_at)}.`}

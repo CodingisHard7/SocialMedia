@@ -20,12 +20,11 @@ describe('review status', () => {
   });
 });
 
-describe('parseEmails', () => {
-  it('keeps valid addresses and flags bad ones', async () => {
-    const { parseEmails } = await import('./reviewStatus');
-    expect(parseEmails('Ana@Joes.com, ana@joes.com; bo@x.co')).toEqual({ emails: ['ana@joes.com', 'bo@x.co'], invalid: [], tooMany: false });
-    expect(parseEmails('ana@joes, bo@x.co').invalid).toEqual(['ana@joes']);
-    expect(parseEmails('a@b.co c@d.co e@f.co g@h.co i@j.co k@l.co').tooMany).toBe(true);
+describe('reviewerEmails', () => {
+  it('takes the reviewers with a valid email', async () => {
+    const { reviewerEmails } = await import('./reviewStatus');
+    expect(reviewerEmails({ client_contacts: [{ name: 'Ana', email: 'Ana@Joes.com' }, { name: 'Bo', email: '' }, { name: 'Cy', email: 'nope' }, { name: 'Ana 2', email: 'ana@joes.com' }] })).toEqual(['ana@joes.com']);
+    expect(reviewerEmails(undefined)).toEqual([]);
   });
 });
 

@@ -40,13 +40,9 @@ export function inviteText({ clientName, url, business }) {
   return `Hi! Your posts for ${clientName} are ready for review. Approve them or leave comments here:\n${url}\n\nThanks!${business ? `\n${business}` : ''}`;
 }
 
-const EMAIL_RE = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]{2,}$/;
-/** "a@b.com, c@d.com" → the valid addresses (lower-case, no repeats, at most 5), plus any that look wrong. */
-export function parseEmails(text) {
-  const parts = String(text || '').split(/[\s,;]+/).map((e) => e.trim().toLowerCase()).filter(Boolean);
-  const good = [...new Set(parts.filter((e) => e.length <= 254 && EMAIL_RE.test(e)))];
-  return { emails: good.slice(0, 5), invalid: parts.filter((e) => !EMAIL_RE.test(e)), tooMany: good.length > 5 };
-}
+/** The client's reviewers who have an email (Posting rules → Reviewers). */
+export const reviewerEmails = (rules) => [...new Set((rules?.client_contacts || [])
+  .map((c) => String(c?.email || '').trim().toLowerCase()).filter((e) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e)))];
 
 /**
  * Can the user press "Notify client" now? Only when the post is saved, the client has an email,

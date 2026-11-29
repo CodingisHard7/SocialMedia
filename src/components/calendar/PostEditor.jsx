@@ -4,7 +4,7 @@
  * when / where / format on the right. Save and Delete stay pinned at the bottom.
  */
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Loader2, Trash2 } from 'lucide-react';
+import { AlertTriangle, Check, Loader2, Trash2 } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -62,7 +62,8 @@ export default function PostEditor({ clientId, post, rules, open, onClose, onSav
     onClose();
   };
 
-  const save = async ({ keepOpen = false } = {}) => {
+  // Saving keeps the post open (so you can notify the client right after). Cancel closes it.
+  const save = async ({ keepOpen = true } = {}) => {
     // AI designs stay in the design history, so taking one off a post doesn't delete the file.
     const removed = (post.media || []).filter((m) => !m.design && !f.media.some((x) => x.key === m.key));
     const ok = await onSave({ ...f, scheduled_for: fromZonedInput(f.scheduled_for, tz) }, { keepOpen });
@@ -162,8 +163,11 @@ export default function PostEditor({ clientId, post, rules, open, onClose, onSav
             ) : <span />}
             <div className="flex items-center gap-2">
               {error && <span className="mr-2 hidden text-sm text-destructive sm:inline" role="alert">{error}</span>}
-              <Button type="button" variant="outline" onClick={close}>Cancel</Button>
-              <Button type="submit" disabled={saving}>{saving && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" aria-hidden="true" />}Save</Button>
+              <Button type="button" variant="outline" onClick={close}>{post.id && !dirty ? 'Close' : 'Cancel'}</Button>
+              <Button type="submit" disabled={saving || (!!post.id && !dirty)}>
+                {saving ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" aria-hidden="true" /> : post.id && !dirty ? <Check className="mr-1.5 h-4 w-4" aria-hidden="true" /> : null}
+                {post.id && !dirty && !saving ? 'Saved' : 'Save'}
+              </Button>
             </div>
           </div>
         </form>

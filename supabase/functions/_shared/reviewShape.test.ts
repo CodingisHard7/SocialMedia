@@ -1,7 +1,7 @@
 const assertEquals = (a: unknown, b: unknown) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${JSON.stringify(a)} !== ${JSON.stringify(b)}`); };
 const assert = (v: unknown) => { if (!v) throw new Error('assertion failed'); };
 const assertThrows = (fn: () => unknown) => { try { fn(); } catch { return; } throw new Error('expected an error'); };
-import { alertEmail, cleanEmails, newSinceNotify, clientUpdateEmail, checkAttachment, cleanApproval, cleanMessage, clientView, isVisible, pickMonth, publishedText, toggleReaction, updatesFor } from './reviewShape.ts';
+import { alertEmail, reviewerEmails, newSinceNotify, clientUpdateEmail, checkAttachment, cleanApproval, cleanMessage, clientView, isVisible, pickMonth, publishedText, toggleReaction, updatesFor } from './reviewShape.ts';
 
 const post = {
   id: 'p1', client_status: 'awaiting_review', is_placeholder: false, platforms: ['instagram', 'linkedin'], caption: 'Main caption',
@@ -75,9 +75,10 @@ Deno.test('updates: new posts, replies and changes since approval, newest first'
   assertEquals(u.map((x: any) => x.kind), ['updated', 'reply', 'new_post']);
 });
 
-Deno.test('client emails are cleaned', () => {
-  assertEquals(cleanEmails('Ana@Joes.com, bad, ana@joes.com; bo@x.co'), ['ana@joes.com', 'bo@x.co']);
-  assertEquals(cleanEmails(['a@b.co', 'c@d.co', 'e@f.co', 'g@h.co', 'i@j.co', 'k@l.co']).length, 5);
+Deno.test('reviewers with an email get the update', () => {
+  const rules = { client_contacts: [{ name: 'Ana Ruiz', email: 'Ana@Joes.com' }, { name: 'Bo', email: '' }, { name: 'Cy', email: 'bad' }, { name: 'Dup', email: 'ana@joes.com' }, { name: 'Di', email: 'di@x.co' }] };
+  assertEquals(reviewerEmails(rules), [{ name: 'Ana Ruiz', email: 'ana@joes.com' }, { name: 'Di', email: 'di@x.co' }]);
+  assertEquals(reviewerEmails(null), []);
 });
 
 Deno.test('notify email says who published and links the post', () => {
@@ -86,6 +87,7 @@ Deno.test('notify email says who published and links the post', () => {
   assert(m.html.includes('href="https://x/review/t?post=p1"'));
   assert(m.html.includes('Joe&#39;s Pizza') || m.html.includes("Joe's Pizza"));
   assertEquals(clientUpdateEmail({ business: '', clientName: 'A', when: '', url: 'u' }).subject, 'Your social media team published an update');
+  assert(clientUpdateEmail({ business: 'B', clientName: 'A', when: '', url: 'u', name: 'Ana Ruiz' }).text.startsWith('Hi Ana,'));
 });
 
 Deno.test('notify only when something is new', () => {
