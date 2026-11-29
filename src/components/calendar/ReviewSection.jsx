@@ -5,7 +5,7 @@
  */
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Clock, Loader2, MessageCircle, RotateCcw, Send } from 'lucide-react';
+import { BellRing, CheckCircle2, Clock, Loader2, MessageCircle, RotateCcw, Send } from 'lucide-react';
 import { backend } from '@/api/backend';
 import { useAuth } from '@/lib/AuthContext';
 import { Button } from '@/components/ui/button';
@@ -14,6 +14,7 @@ import { mediaUrl } from '@/lib/media';
 import { reviewState } from '@/lib/reviewStatus';
 import ChatThread, { Composer } from '@/components/review/ChatThread';
 
+const notifiedLabel = (iso) => new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const shortDate = (iso) => (iso ? new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '');
 
 /** The stored messages, in the shape the shared iMessage thread draws ("team" is me). */
@@ -33,6 +34,8 @@ export default function ReviewSection({ post: initial, clientId }) {
   const { data: post = initial } = useQuery({ queryKey: ['post', initial.id], queryFn: () => backend.posts.get(initial.id), refetchInterval: 30_000, initialData: initial, initialDataUpdatedAt: 0 });
   const { data: messages = [] } = useQuery({ queryKey: ['review-messages', initial.id], queryFn: () => backend.review.messages(initial.id), refetchInterval: 30_000 });
   const { data: profile } = useQuery({ queryKey: ['profile', user.id], queryFn: () => backend.profile.get(user.id) });
+  const { data: client } = useQuery({ queryKey: ['client', clientId], queryFn: () => backend.clients.get(clientId) });
+  const clientEmails = client?.review_emails || [];
   const state = reviewState(post);
   const unseen = post.review_unseen || 0;
   const comments = messages.filter((m) => m.kind === 'message' || m.message).length;
@@ -57,6 +60,11 @@ export default function ReviewSection({ post: initial, clientId }) {
     onError: fail('Could not change the review link'),
   });
   const reopen = useMutation({ mutationFn: () => backend.review.reopen(initial.id), onSuccess: () => { refresh(); toast({ title: 'Reopened: the client can comment and approve again' }); }, onError: fail('Could not reopen') });
+  const notify = useMutation({
+    mutationFn: () => backend.review.notify(initial.id),
+    onSuccess: (r) => { refresh(); toast({ title: `Email sent to ${r.to.length === 1 ? r.to[0] : `${r.sent} people`}` }); },
+    onError: fail('Could not notify the client'),
+  });
   const myName = profile?.full_name || user.email.split('@')[0];
   const send = async ({ message }) => { await backend.review.send({ userId: user.id, clientId, postId: initial.id, name: myName, message }); refresh(); };
   const react = useMutation({ mutationFn: ({ id, emoji }) => backend.review.react(id, emoji, myName), onSuccess: refresh, onError: fail('Could not react') });
@@ -87,6 +95,11 @@ export default function ReviewSection({ post: initial, clientId }) {
             <RotateCcw className="mr-1.5 h-4 w-4" />Reopen for changes
           </Button>
         )}
+        {state.key !== 'not_shared' && (
+          <Button type="button" variant="outline" className="h-10 flex-1" disabled={notify.isPending || !clientEmails.length} onClick={() => notify.mutate()}>
+            {notify.isPending ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <BellRing className="mr-1.5 h-4 w-4" />}Notify client
+          </Button>
+        )}
         {(state.key !== 'not_shared' || comments > 0) && (
           <Button type="button" variant="outline" className="relative h-10 flex-1" aria-expanded={chatOpen} onClick={() => setChatOpen((o) => !o)}>
             <MessageCircle className="mr-1.5 h-4 w-4" />{chatOpen ? 'Hide messages' : `Messages${comments ? ` (${comments})` : ''}`}
@@ -94,6 +107,8 @@ export default function ReviewSection({ post: initial, clientId }) {
           </Button>
         )}
       </div>
+      {state.key !== 'not_shared' && client && !clientEmails.length && <p className="text-xs text-muted-foreground">To use Notify client, add the client&apos;s email in their Details tab.</p>}
+      {state.key !== 'not_shared' && post.review_notified_at && <p className="text-xs text-muted-foreground">Client last notified {notifiedLabel(post.review_notified_at)}.</p>}
       {post.is_placeholder && state.key === 'not_shared' && <p className="text-xs text-muted-foreground">Placeholders can&apos;t be sent. Turn off Placeholder first.</p>}
       {chatOpen && (
         <div className="space-y-3 border-t pt-3">

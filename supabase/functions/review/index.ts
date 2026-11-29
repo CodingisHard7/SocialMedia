@@ -8,14 +8,15 @@
  *   POST message  {token, post_id, name, message, attachments?}   a chat message (photos/videos uploaded via the Worker)
  *   POST react    {token, post_id, message_id, emoji, name}       an emoji reaction on a message (again removes it)
  *   POST upload   {token, post_id, mime, bytes, name}             a storage key for one attachment (called by the Worker)
+ *   POST notify   {post_id}   (signed-in user)                   email the client "<business> published an update", linking this post
  *
  * The user hears about approvals and messages by email, unless they turned it off in Settings.
  * Emails go through Cloudflare Email Service, set up on the Admin page (the token is kept in Vault).
  * Edge Function secrets work too: CLOUDFLARE_EMAIL_TOKEN + CLOUDFLARE_ACCOUNT_ID, or RESEND_API_KEY.
  */
-import { adminClient } from '../_shared/auth.ts';
+import { adminClient, authenticatedContext } from '../_shared/auth.ts';
 import { json, handleOptions } from '../_shared/http.ts';
-import { alertEmail, checkAttachment, cleanApproval, cleanMessage, clientView, isVisible, messageView, toggleReaction, updatesFor } from '../_shared/reviewShape.ts';
+import { alertEmail, checkAttachment, cleanEmails, clientUpdateEmail, cleanApproval, cleanMessage, clientView, isVisible, messageView, toggleReaction, updatesFor } from '../_shared/reviewShape.ts';
 
 class HttpError extends Error { constructor(message: string, public status = 400) { super(message); } }
 // deno-lint-ignore no-explicit-any
@@ -150,6 +151,37 @@ async function upload(body: Row) {
   return json({ key, mime });
 }
 
+/** "Notify client": the user emails the client about one post. Only on request, at most once a minute. */
+async function notify(req: Request, body: Row) {
+  let user;
+  try { ({ user } = await authenticatedContext(req)); } catch { throw new HttpError('Please sign in again.', 401); }
+  const db = adminClient();
+  const { data: post } = await db.from('posts').select('*').eq('id', String(body.post_id || '')).eq('user_id', user.id).maybeSingle();
+  if (!post) throw new HttpError('Post not found.', 404);
+  if (!isVisible(post)) throw new HttpError('Send the post for review first.', 409);
+  if (post.review_notified_at && Date.now() - Date.parse(post.review_notified_at) < 60_000) throw new HttpError('The client was just notified. Try again in a minute.', 429);
+  const [{ data: client }, { data: link }, { data: account }] = await Promise.all([
+    db.from('clients').select('id, name, timezone, review_emails').eq('id', post.client_id).single(),
+    db.from('review_links').select('token, enabled').eq('client_id', post.client_id).maybeSingle(),
+    db.from('account_settings').select('business_name, brand_color, reply_to_email').eq('user_id', user.id).maybeSingle(),
+  ]);
+  if (!client) throw new HttpError('Client not found.', 404);
+  const to = cleanEmails(client.review_emails);
+  if (!to.length) throw new HttpError('Add the client\'s email in their Details first.', 409);
+  if (!link?.enabled) throw new HttpError('The review link is turned off. Turn it on in Client review first.', 409);
+  const appUrl = (Deno.env.get('APP_URL') || 'https://mosscal.ilanborowski.com').replace(/\/$/, '');
+  const when = post.scheduled_for
+    ? new Date(post.scheduled_for).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: client.timezone || 'America/New_York' })
+    : '';
+  const mail = clientUpdateEmail({ business: account?.business_name || '', clientName: client.name, when, color: account?.brand_color, url: `${appUrl}/review/${link.token}?post=${post.id}` });
+  let sent = 0;
+  for (const address of to) if (await sendEmail({ to: address, ...mail })) sent += 1;
+  if (!sent) throw new HttpError('The email didn\'t go out. Check the Email card on the Admin page.', 503);
+  const at = new Date().toISOString();
+  await db.from('posts').update({ review_notified_at: at }).eq('id', post.id);
+  return json({ sent, to, at });
+}
+
 /** Send one email through Cloudflare Email Service, or Resend. Returns false when neither is set up. */
 async function sendEmail(mail: { to: string; subject: string; html: string; text: string }) {
   const { data: saved } = await adminClient().rpc('email_access');
@@ -210,6 +242,7 @@ Deno.serve(async (req) => {
     if (action === 'approve') return await approve(body);
     if (action === 'message') return await message(body);
     if (action === 'upload') return await upload(body);
+    if (action === 'notify') return await notify(req, body);
     return json({ error: 'Not found' }, 404);
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unexpected error';

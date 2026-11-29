@@ -1,7 +1,7 @@
 const assertEquals = (a: unknown, b: unknown) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${JSON.stringify(a)} !== ${JSON.stringify(b)}`); };
 const assert = (v: unknown) => { if (!v) throw new Error('assertion failed'); };
 const assertThrows = (fn: () => unknown) => { try { fn(); } catch { return; } throw new Error('expected an error'); };
-import { alertEmail, checkAttachment, cleanApproval, cleanMessage, clientView, isVisible, pickMonth, publishedText, toggleReaction, updatesFor } from './reviewShape.ts';
+import { alertEmail, cleanEmails, clientUpdateEmail, checkAttachment, cleanApproval, cleanMessage, clientView, isVisible, pickMonth, publishedText, toggleReaction, updatesFor } from './reviewShape.ts';
 
 const post = {
   id: 'p1', client_status: 'awaiting_review', is_placeholder: false, platforms: ['instagram', 'linkedin'], caption: 'Main caption',
@@ -73,4 +73,17 @@ Deno.test('updates: new posts, replies and changes since approval, newest first'
   const msgs = [{ id: 'm', post_id: 'a', author: 'team', name: 'Ilan', message: 'Updated!', created_at: '2026-11-25T10:00:00Z' }, { id: 'c', post_id: 'a', author: 'client', message: 'hi', created_at: '2026-11-26T10:00:00Z' }];
   const u = updatesFor(posts, msgs, 'Biz', now - 30 * 86400_000);
   assertEquals(u.map((x: any) => x.kind), ['updated', 'reply', 'new_post']);
+});
+
+Deno.test('client emails are cleaned', () => {
+  assertEquals(cleanEmails('Ana@Joes.com, bad, ana@joes.com; bo@x.co'), ['ana@joes.com', 'bo@x.co']);
+  assertEquals(cleanEmails(['a@b.co', 'c@d.co', 'e@f.co', 'g@h.co', 'i@j.co', 'k@l.co']).length, 5);
+});
+
+Deno.test('notify email says who published and links the post', () => {
+  const m = clientUpdateEmail({ business: 'Sarah Social Co.', clientName: "Joe's Pizza", when: 'Dec 4', url: 'https://x/review/t?post=p1' });
+  assertEquals(m.subject, 'Sarah Social Co. published an update');
+  assert(m.html.includes('href="https://x/review/t?post=p1"'));
+  assert(m.html.includes('Joe&#39;s Pizza') || m.html.includes("Joe's Pizza"));
+  assertEquals(clientUpdateEmail({ business: '', clientName: 'A', when: '', url: 'u' }).subject, 'Your social media team published an update');
 });

@@ -140,3 +140,25 @@ ${quote}
   const text = `${o.who} ${verb} ${o.postTitle}${o.when ? ` for ${o.when}` : ''} on ${o.clientName}'s review link.${o.message ? `\n\n"${o.message}"` : ''}\n\nOpen the calendar: ${o.url}`;
   return { subject, html, text };
 }
+
+const EMAIL_RE = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]{2,}$/;
+/** The client's addresses for "Notify client": valid, lower-case, no repeats, at most 5. */
+export function cleanEmails(list: unknown): string[] {
+  const raw = Array.isArray(list) ? list : String(list ?? '').split(/[\s,;]+/);
+  return [...new Set(raw.map((e) => String(e).trim().toLowerCase()).filter((e) => e.length <= 254 && EMAIL_RE.test(e)))].slice(0, 5);
+}
+
+/** The email a client gets when the user presses "Notify client" on a post. */
+export function clientUpdateEmail(o: { business: string; clientName: string; when: string; url: string; color?: string | null }) {
+  const who = o.business || 'Your social media team';
+  const color = /^#[0-9a-f]{6}$/i.test(o.color || '') ? o.color : '#1B7069';
+  const subject = `${who} published an update`;
+  const about = `a post${o.when ? ` for ${o.when}` : ''} on ${o.clientName}'s content calendar`;
+  const html = `<div style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;font-size:15px;line-height:1.5;color:#1d2433;max-width:520px">
+<p style="font-size:18px;font-weight:600;margin:0 0 8px">${escapeHtml(who)} published an update</p>
+<p style="margin:0 0 20px">There's an update on ${escapeHtml(about)}. Take a look, and approve it or send a message.</p>
+<p><a href="${escapeHtml(o.url)}" style="display:inline-block;background:${color};color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:600">Open the post</a></p>
+<p style="color:#888;font-size:12px">Sent by ${escapeHtml(who)} through Mosscal.</p></div>`;
+  const text = `${who} published an update on ${about}.\n\nOpen the post: ${o.url}`;
+  return { subject, html, text };
+}

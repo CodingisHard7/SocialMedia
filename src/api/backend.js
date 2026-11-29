@@ -179,8 +179,9 @@ export const backend = {
       const client = unwrap(await db().from('clients').select('*').eq('id', id).single());
       return { ...client, rules: normalizeRules(client.rules), brand: normalizeBrand(client.brand) };
     },
-    async updateDetails(id, { name, website, timezone }) {
-      return unwrap(await db().from('clients').update({ name: name.trim(), website: normalizeUrl(website), timezone }).eq('id', id).select().single());
+    async updateDetails(id, { name, website, timezone, reviewEmails }) {
+      const patch = { name: name.trim(), website: normalizeUrl(website), timezone, ...(reviewEmails ? { review_emails: reviewEmails } : {}) };
+      return unwrap(await db().from('clients').update(patch).eq('id', id).select().single());
     },
     async updateRules(id, rules) {
       const clean = normalizeRules(rules);
@@ -210,6 +211,8 @@ export const backend = {
 
   /** The client review link: the link itself, which posts are on it, and the chat on each post. */
   review: {
+    /** "Notify client": emails the client a link straight to this post. */
+    notify: async (postId) => unwrap(await invokeEdgeFunction(db(), 'review/notify', { post_id: postId })),
     async link(clientId) {
       return unwrap(await db().from('review_links').select('*').eq('client_id', clientId).maybeSingle());
     },
