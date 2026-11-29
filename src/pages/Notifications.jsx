@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Bell, CheckCircle2, ChevronRight, Loader2, MessageCircle, Sparkles } from 'lucide-react';
+import { AlertTriangle, Bell, CheckCircle2, ChevronRight, Loader2, MessageCircle, Send, Sparkles } from 'lucide-react';
 import { backend } from '@/api/backend';
 import { useAuth } from '@/lib/AuthContext';
 import { useNotifications } from '@/hooks/useNotifications';
@@ -14,8 +14,8 @@ import { groupByClient, notificationHref } from '@/lib/notifications';
 import { mediaUrl } from '@/lib/media';
 import { cn } from '@/lib/utils';
 
-const ICON = { message: MessageCircle, approve: CheckCircle2, design_ready: Sparkles, design_failed: AlertTriangle };
-const TONE = { message: 'bg-sky-50 text-sky-700', approve: 'bg-emerald-50 text-emerald-700', design_ready: 'bg-primary/10 text-primary', design_failed: 'bg-amber-50 text-amber-700' };
+const ICON = { message: MessageCircle, approve: CheckCircle2, design_ready: Sparkles, design_failed: AlertTriangle, posted: Send, post_failed: AlertTriangle };
+const TONE = { message: 'bg-sky-50 text-sky-700', approve: 'bg-emerald-50 text-emerald-700', design_ready: 'bg-primary/10 text-primary', design_failed: 'bg-amber-50 text-amber-700', posted: 'bg-emerald-50 text-emerald-700', post_failed: 'bg-red-50 text-red-700' };
 const ago = (iso) => {
   const s = (Date.now() - Date.parse(iso)) / 1000;
   if (s < 60) return 'Just now';
@@ -70,7 +70,7 @@ export default function Notifications() {
     <div className="mx-auto max-w-3xl space-y-5">
       <header>
         <h1 className="text-2xl font-semibold">Notifications</h1>
-        <p className="mt-1 text-sm text-muted-foreground">Client messages, approvals and finished designs from the last 30 days.</p>
+        <p className="mt-1 text-sm text-muted-foreground">Client messages and approvals, finished designs and posts that went out, from the last 30 days.</p>
       </header>
 
       {groups.length > 1 && (

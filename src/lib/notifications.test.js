@@ -20,6 +20,10 @@ describe('notifications', () => {
     expect(list[2].title).toBe('Ana on Holiday hours');
     expect(list[3].text).toBe('Sent a photo');
   });
+  it('includes posts that went out or failed', () => {
+    const l = buildNotifications({ published: [{ id: 'x', client_id: 'c1', topic: 'Sale', publish_status: 'failed', publish_error: 'facebook: Token expired', updated_at: '2026-12-05T10:00:00Z' }] });
+    expect(l[0]).toMatchObject({ kind: 'post_failed', title: "Didn't post: Sale", text: 'facebook: Token expired' });
+  });
   it('links straight to the post', () => expect(notificationHref(list[0])).toBe('/clients/c2?post=p9'));
   it('counts unread since last opened', () => {
     expect(unreadSince(list, '2026-12-02T12:00:00Z')).toBe(2);

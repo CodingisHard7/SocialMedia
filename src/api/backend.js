@@ -71,6 +71,9 @@ export const backend = {
       new_image_model: imageModel || null, new_image_price: Number(imagePrice) || 0,
     })),
     emailConfig: async () => unwrap(await db().rpc('admin_email_config')),
+    postingConfig: async () => unwrap(await db().rpc('admin_posting_config')),
+    savePostingConfig: async (key) => unwrap(await db().rpc('admin_save_posting_config', { new_key: key || null })),
+    setupPostingWebhook: async () => unwrap(await invokeEdgeFunction(db(), 'posting/setup', {})),
     saveEmailConfig: async ({ accountId, mailFrom, token }) => unwrap(await db().rpc('admin_save_email_config', { new_account_id: accountId || null, new_mail_from: mailFrom || null, new_token: token || null })),
     saveDriveConfig: async ({ clientId, apiKey, appId }) => unwrap(await db().rpc('admin_save_drive_config', { new_client_id: clientId || null, new_api_key: apiKey || null, new_app_id: appId || null })),
     testAi: async () => unwrap(await invokeEdgeFunction(db(), 'ai/test', {})),
@@ -139,17 +142,34 @@ export const backend = {
     },
   },
 
+  /** Posting through Zernio (see supabase/functions/posting). */
+  posting: {
+    channels: async (clientId) => unwrap(await invokeEdgeFunction(db(), 'posting/channels', { client_id: clientId })).channels,
+    connect: async (clientId, platform) => unwrap(await invokeEdgeFunction(db(), 'posting/connect', { client_id: clientId, platform })).url,
+    disconnect: async (clientId, accountId) => unwrap(await invokeEdgeFunction(db(), 'posting/disconnect', { client_id: clientId, account_id: accountId })).channels,
+    schedule: async (postId) => unwrap(await invokeEdgeFunction(db(), 'posting/schedule', { post_id: postId })).post,
+    unschedule: async (postId) => unwrap(await invokeEdgeFunction(db(), 'posting/unschedule', { post_id: postId })).post,
+    refresh: async (postId) => unwrap(await invokeEdgeFunction(db(), 'posting/refresh', { post_id: postId })).post,
+    markPosted: async (postId, posted, link = '') => unwrap(await db().rpc('mark_posted', { target_post_id: postId, posted, link })),
+    setClient: async (clientId, patch) => {
+      const allowed = Object.fromEntries(Object.entries(patch).filter(([k]) => ['posting_enabled', 'require_approval'].includes(k)));
+      return unwrap(await db().from('clients').update(allowed).eq('id', clientId).select('id, posting_enabled, require_approval').single());
+    },
+  },
+
   /** The Notifications page: client activity on review links and finished designs, last 30 days. */
   notifications: {
     async list() {
       const since = new Date(Date.now() - 30 * 86400_000).toISOString();
-      const [messages, runs] = await Promise.all([
+      const [messages, runs, published] = await Promise.all([
         db().from('review_messages').select('id, post_id, client_id, author, kind, name, message, attachments, created_at, posts(topic, headline, media)')
           .eq('author', 'client').gte('created_at', since).order('created_at', { ascending: false }).limit(200),
         db().from('design_runs').select('id, post_id, client_id, status, error, png_key, updated_at, posts(topic, headline)')
           .eq('kind', 'design').in('status', ['ready', 'failed']).is('parent_id', null).gte('updated_at', since).order('updated_at', { ascending: false }).limit(100),
+        db().from('posts').select('id, client_id, topic, headline, media, publish_status, publish_error, live_url, published_at, updated_at')
+          .not('zernio_post_id', 'is', null).in('publish_status', ['posted', 'partial', 'failed']).gte('updated_at', since).order('updated_at', { ascending: false }).limit(100),
       ]);
-      return { messages: unwrap(messages) || [], runs: unwrap(runs) || [] };
+      return { messages: unwrap(messages) || [], runs: unwrap(runs) || [], published: unwrap(published) || [] };
     },
     async markSeen(userId) {
       return unwrap(await db().from('account_settings').update({ notifications_seen_at: new Date().toISOString() }).eq('user_id', userId).select('notifications_seen_at').single());

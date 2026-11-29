@@ -16,6 +16,7 @@ import WriteWithAi from './WriteWithAi';
 import DesignSection from './DesignSection';
 import CaptionTabs from './CaptionTabs';
 import ReviewSection from './ReviewSection';
+import PostingSection from './PostingSection';
 import { FORMATS, FORMAT_LABEL, PLATFORM_LABEL, timezoneLabel } from '@/lib/constants';
 import { fromZonedInput, toZonedInput } from '@/lib/calendar';
 import { deleteMedia } from '@/lib/media';
@@ -149,6 +150,7 @@ export default function PostEditor({ clientId, post, rules, open, onClose, onSav
                   </div>
                 )}
                 {post.id && <ReviewSection key={post.id} post={post} clientId={clientId} dirty={dirty} />}
+                {post.id && <PostingSection key={`posting-${post.id}`} post={post} clientId={clientId} dirty={dirty} />}
               </div>
             </div>
           </div>

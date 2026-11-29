@@ -10,7 +10,7 @@ export function postTitle(post) {
 }
 
 /** messages: review_messages rows by clients (with `posts` joined); runs: finished design runs. */
-export function buildNotifications({ messages = [], runs = [] } = {}) {
+export function buildNotifications({ messages = [], runs = [], published = [] } = {}) {
   const out = [];
   for (const m of messages) {
     if (m.author !== 'client' || !m.post_id) continue;
@@ -31,6 +31,16 @@ export function buildNotifications({ messages = [], runs = [] } = {}) {
       title: r.status === 'ready' ? `Design ready: ${title}` : `Design didn't finish: ${title}`,
       text: r.status === 'failed' ? short(r.error) : '',
       media: r.status === 'ready' ? r.png_key || null : null,
+    });
+  }
+  for (const p of published) {
+    const title = postTitle(p);
+    const ok = p.publish_status === 'posted';
+    out.push({
+      id: `p:${p.id}:${p.publish_status}`, at: ok ? p.published_at || p.updated_at : p.updated_at, kind: ok ? 'posted' : 'post_failed', client_id: p.client_id, post_id: p.id,
+      title: ok ? `Posted: ${title}` : p.publish_status === 'partial' ? `Partly posted: ${title}` : `Didn't post: ${title}`,
+      text: ok ? '' : short(p.publish_error),
+      media: p.media?.[0]?.key || null,
     });
   }
   return out.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));

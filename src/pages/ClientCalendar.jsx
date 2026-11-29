@@ -11,6 +11,7 @@ import { backend } from '@/api/backend';
 import { useAuth } from '@/lib/AuthContext';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
+import { toast } from '@/components/ui/use-toast';
 import { AgendaView, MonthGrid, PostList } from '@/components/calendar/CalendarViews';
 import { useIsMobile } from '@/hooks/use-mobile';
 import PostEditor from '@/components/calendar/PostEditor';
@@ -77,10 +78,23 @@ export default function ClientCalendar() {
         : backend.posts.create(user.id, clientId, postMonth, body);
     },
     // "Save and design" keeps the editor open on the saved post.
-    onSuccess: (saved, { keepOpen }) => { setEditing(keepOpen && saved ? saved : null); refresh(); },
+    onSuccess: (saved, { keepOpen }) => {
+      setEditing(keepOpen && saved ? saved : null); refresh();
+      if (saved?.id) queryClient.setQueryData(['post', saved.id], saved);
+      // A scheduled post's changes go to Zernio too.
+      if (saved?.publish_status === 'scheduled' && saved.zernio_post_id) {
+        backend.posting.schedule(saved.id)
+          .then((p) => { queryClient.setQueryData(['post', saved.id], p); toast({ title: 'Scheduled post updated' }); })
+          .catch((err) => toast({ title: 'Saved, but the scheduled post wasn\'t updated', description: `${err.message} Unschedule it if it shouldn't go out as it was.`, variant: 'destructive' }));
+      }
+    },
   });
   const removePost = useMutation({
-    mutationFn: (p) => backend.posts.remove(p),
+    // A scheduled post is taken off Zernio first, so it can't go out after it's deleted.
+    mutationFn: async (p) => {
+      if (p.zernio_post_id && p.publish_status === 'scheduled') await backend.posting.unschedule(p.id);
+      return backend.posts.remove(p);
+    },
     onSuccess: () => { setEditing(null); refresh(); },
   });
 

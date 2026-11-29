@@ -56,12 +56,26 @@ export default function ReviewSection({ post: initial, clientId, dirty = false }
   const share = useMutation({
     mutationFn: async (on) => {
       if (on && !(await backend.review.link(clientId))) await backend.review.createLink(user.id, clientId);
-      return backend.review.share([initial.id], on);
+      const res = await backend.review.share([initial.id], on);
+      if (!on && post.zernio_post_id && post.publish_status === 'scheduled' && client?.require_approval !== false) await backend.posting.unschedule(initial.id);
+      return res;
     },
     onSuccess: (_, on) => { refresh(); queryClient.invalidateQueries({ queryKey: ['review-link', clientId] }); toast({ title: on ? 'On the review link. Share the link from Client review.' : 'Taken off the review link' }); },
     onError: fail('Could not change the review link'),
   });
-  const reopen = useMutation({ mutationFn: () => backend.review.reopen(initial.id), onSuccess: () => { refresh(); toast({ title: 'Reopened: the client can comment and approve again' }); }, onError: fail('Could not reopen') });
+  const reopen = useMutation({
+    mutationFn: async () => {
+      await backend.review.reopen(initial.id);
+      // A reopened post needs approving again, so it comes off the schedule when approval is required.
+      if (post.zernio_post_id && post.publish_status === 'scheduled' && client?.require_approval !== false) {
+        await backend.posting.unschedule(initial.id);
+        return 'unscheduled';
+      }
+      return '';
+    },
+    onSuccess: (r) => { refresh(); toast({ title: r ? 'Reopened and unscheduled. Schedule it again once it\'s approved.' : 'Reopened: the client can comment and approve again' }); },
+    onError: fail('Could not reopen'),
+  });
   const notify = useMutation({
     mutationFn: () => backend.review.notify(initial.id),
     onSuccess: (r) => { refresh(); toast({ title: `Email sent to ${r.sent === 1 ? r.to[0] : `${r.sent} reviewers`}` }); },

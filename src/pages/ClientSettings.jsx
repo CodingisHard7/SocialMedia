@@ -7,8 +7,9 @@ import RulesForm from '@/components/client/RulesForm';
 import BrandForm from '@/components/client/BrandForm';
 import DetailsForm from '@/components/client/DetailsForm';
 import StyleForm from '@/components/client/StyleForm';
+import ChannelsForm from '@/components/client/ChannelsForm';
 
-const TABS = [['rules', 'Posting rules'], ['brand', 'Brand'], ['style', 'Design style'], ['details', 'Details']];
+const TABS = [['rules', 'Posting rules'], ['channels', 'Channels'], ['brand', 'Brand'], ['style', 'Design style'], ['details', 'Details']];
 
 export default function ClientSettings() {
   const { clientId } = useParams();
@@ -29,6 +30,7 @@ export default function ClientSettings() {
         <TabsList className="w-full justify-start overflow-x-auto sm:w-auto">{TABS.map(([k, l]) => <TabsTrigger key={k} value={k}>{l}</TabsTrigger>)}</TabsList>
         <div className="mt-4 rounded-xl border bg-card px-4 pb-6 pt-5 sm:px-6 sm:pt-6">
           <TabsContent value="rules" className="mt-0"><RulesForm client={client} /></TabsContent>
+          <TabsContent value="channels" className="mt-0"><ChannelsForm client={client} /></TabsContent>
           <TabsContent value="brand" className="mt-0"><BrandForm client={client} /></TabsContent>
           <TabsContent value="style" className="mt-0"><StyleForm client={client} /></TabsContent>
           <TabsContent value="details" className="mt-0"><DetailsForm client={client} /></TabsContent>

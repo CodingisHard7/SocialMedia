@@ -1,10 +1,11 @@
 import { useMemo } from 'react';
-import { AlertTriangle, CheckCircle2, Clock, ImageOff, Loader2, MessageCircle, Plus, Sparkles } from 'lucide-react';
+import { AlertTriangle, CalendarClock, CheckCircle2, Clock, ImageOff, Loader2, MessageCircle, Plus, Sparkles } from 'lucide-react';
 import { FORMAT_LABEL, PLATFORM_SHORT, VIDEO_FORMATS } from '@/lib/constants';
 import { monthWeeks, zonedDate, zonedLongLabel, zonedTimeLabel } from '@/lib/calendar';
 import { isVideo, mediaUrl } from '@/lib/media';
 import { cn } from '@/lib/utils';
 import { reviewState } from '@/lib/reviewStatus';
+import { publishState } from '@/lib/posting';
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -34,11 +35,20 @@ function ReviewFlag({ post }) {
   );
 }
 
+function PublishFlag({ post }) {
+  const p = publishState(post);
+  if (p.key === 'draft') return null;
+  const tone = { scheduled: 'bg-sky-100 text-sky-900', posted: 'bg-emerald-600 text-white', partial: 'bg-amber-100 text-amber-900', failed: 'bg-red-100 text-red-800' }[p.key];
+  const Icon = { scheduled: CalendarClock, posted: CheckCircle2, partial: AlertTriangle, failed: AlertTriangle }[p.key];
+  return <span className={cn('inline-flex items-center gap-0.5 rounded px-1.5 py-px text-[10px] font-medium', tone)}><Icon className="h-2.5 w-2.5" aria-hidden="true" />{p.label}</span>;
+}
+
 function Flags({ post, flagged }) {
   return (
     <div className="mt-1 flex flex-wrap items-center gap-1">
       {post.post_type && <span className="text-[10px] text-muted-foreground">{post.post_type}</span>}
       <ReviewFlag post={post} />
+      <PublishFlag post={post} />
       {post.design_state === 'running' && <span className="inline-flex items-center gap-0.5 rounded bg-primary/10 px-1.5 py-px text-[10px] font-medium text-primary"><Loader2 className="h-2.5 w-2.5 animate-spin" aria-hidden="true" />Designing…</span>}
       {post.design_state === 'ready' && <span className="inline-flex items-center gap-0.5 rounded bg-emerald-50 px-1.5 py-px text-[10px] font-medium text-emerald-800"><Sparkles className="h-2.5 w-2.5" aria-hidden="true" />Design ready</span>}
       {post.drafted_by_ai && post.version === 1 && <span className="inline-flex items-center gap-0.5 rounded bg-accent px-1.5 py-px text-[10px] text-accent-foreground"><Sparkles className="h-2.5 w-2.5" aria-hidden="true" />AI draft</span>}

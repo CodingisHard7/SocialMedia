@@ -110,6 +110,7 @@ function AiSetup() {
       <DesignSetup data={data} />
       <DriveSetup />
       <EmailSetup />
+      <PostingSetup />
     </div>
   );
 }
@@ -188,6 +189,34 @@ function EmailSetup() {
           <Input id="e-from" type="email" value={form.mailFrom} onChange={set('mailFrom')} placeholder="notifications@ilanborowski.com" {...plain} />
         </Field>
         <Button type="submit" className="h-11 w-full sm:w-auto" disabled={save.isPending}>{save.isPending && <Loader2 className="h-4 w-4 animate-spin" />}Save email settings</Button>
+      </form>
+    </Card>
+  );
+}
+
+function PostingSetup() {
+  const queryClient = useQueryClient();
+  const { data } = useQuery({ queryKey: ['posting-config'], queryFn: backend.admin.postingConfig });
+  const [key, setKey] = useState('');
+  const save = useMutation({
+    mutationFn: async () => {
+      if (key.trim()) await backend.admin.savePostingConfig(key.trim()); else await backend.admin.savePostingConfig(null);
+      await backend.admin.setupPostingWebhook();
+      return backend.admin.postingConfig();
+    },
+    onSuccess: (next) => { queryClient.setQueryData(['posting-config'], next); setKey(''); toast({ title: next?.ready ? 'Posting is on' : 'Zernio key saved' }); },
+    onError: (err) => { queryClient.invalidateQueries({ queryKey: ['posting-config'] }); fail('Could not finish posting setup')(err); },
+  });
+  return (
+    <Card title="Posting (Zernio)" description={data?.ready
+      ? 'On: users can connect their clients\' Instagram, Facebook and LinkedIn and schedule approved posts.'
+      : data?.has_key ? 'Key saved, but the webhook isn\'t connected yet. Press Save to try again.' : 'Off until a Zernio API key is saved. Zernio posts to the channels and reports back when posts go live.'}>
+      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+        <KeyField id="z-key" label="Zernio API key" value={key} onChange={(e) => setKey(e.target.value)} saved={Boolean(data?.has_key)}
+          hint="In Zernio: Settings → API Keys → Create. Stored encrypted; never shown again." placeholder="Paste the API key" />
+        <Button type="submit" className="h-11 w-full sm:w-auto" disabled={save.isPending || (!key.trim() && !data?.has_key)}>
+          {save.isPending && <Loader2 className="h-4 w-4 animate-spin" />}{data?.has_key && !key.trim() ? 'Reconnect webhook' : 'Save posting settings'}
+        </Button>
       </form>
     </Card>
   );
