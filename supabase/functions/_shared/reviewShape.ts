@@ -10,6 +10,7 @@ export const IMAGE_TYPES: Record<string, string> = { 'image/png': 'png', 'image/
 export const VIDEO_TYPES: Record<string, string> = { 'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm' };
 export const MAX_CHAT_IMAGE = 15 * 1048576;
 export const MAX_CHAT_VIDEO = 100 * 1048576;
+export const REACTIONS = ['❤️', '👍', '👎', '😂', '‼️', '❓'];
 
 /** Is this post on the client's page? Sent for review, and not a placeholder. */
 export const isVisible = (post: any) => SHARED_STATUSES.includes(post?.client_status) && !post?.is_placeholder;
@@ -30,12 +31,13 @@ export function messageView(m: any, business: string) {
     id: m.id, at: m.created_at, from: m.author === 'team' ? 'team' : 'client',
     name: m.author === 'team' && business ? `${m.name || 'Team'} · ${business}` : m.name,
     text: m.message || '',
+    reactions: (m.reactions || []).map((r: any) => ({ emoji: r.emoji, by: r.by, name: r.name })),
     attachments: (m.attachments || []).map((a: any) => ({ key: a.key, type: String(a.mime || '').startsWith('video/') ? 'video' : 'image', name: a.name || '' })),
   };
 }
 
-/** The post as the client sees it. */
-export function clientView(post: any, messages: any[] = [], business = '') {
+/** The post as the client sees it (its chat is loaded separately, when the post is opened). */
+export function clientView(post: any, stats: { count?: number; last?: string | null } = {}) {
   const media = (post.media || []).filter((m: any) => m?.key);
   const approvedOld = post.client_status === 'approved' && post.review_approved_version && post.version > post.review_approved_version;
   return {
@@ -49,8 +51,39 @@ export function clientView(post: any, messages: any[] = [], business = '') {
     approved: post.client_status === 'approved'
       ? { name: post.review_approved_name, at: post.review_approved_at, changed_since: Boolean(approvedOld) }
       : null,
-    messages: messages.map((m) => messageView(m, business)),
+    message_count: stats.count || 0,
+    last_message_at: stats.last || null,
   };
+}
+
+/** One reaction per person: the same emoji again removes it, another replaces it. */
+export function toggleReaction(list: any[] = [], r: { emoji: string; by: string; name: string }) {
+  if (!REACTIONS.includes(r.emoji)) throw new Error('Unknown reaction');
+  const same = (x: any) => x.by === r.by && String(x.name).toLowerCase() === String(r.name).toLowerCase();
+  const mine = list.find(same);
+  const rest = list.filter((x) => !same(x));
+  return mine?.emoji === r.emoji ? rest : [...rest, { emoji: r.emoji, by: r.by, name: r.name }];
+}
+
+/**
+ * The client's "Updates": what happened on their link lately, newest first. New posts to review,
+ * replies from the team, posts reopened, and approved posts that changed since.
+ */
+export function updatesFor(posts: any[], messages: any[], business: string, since = Date.now() - 60 * 86400_000) {
+  const byId = new Map(posts.map((p) => [p.id, p]));
+  const out: any[] = [];
+  for (const p of posts) {
+    if (p.review_shared_at && Date.parse(p.review_shared_at) > since) out.push({ id: `new:${p.id}`, at: p.review_shared_at, kind: 'new_post', post_id: p.id, text: 'New post to review' });
+    if (p.client_status === 'approved' && p.review_approved_version && p.version > p.review_approved_version && p.updated_at) {
+      out.push({ id: `upd:${p.id}:${p.version}`, at: p.updated_at, kind: 'updated', post_id: p.id, text: 'Updated since you approved it' });
+    }
+  }
+  for (const m of messages) {
+    if (!byId.has(m.post_id) || Date.parse(m.created_at) <= since) continue;
+    if (m.author === 'team') out.push({ id: `msg:${m.id}`, at: m.created_at, kind: 'reply', post_id: m.post_id, text: `${m.name || business || 'Your team'} replied: ${String(m.message || '(a photo)').slice(0, 140)}` });
+    if (m.kind === 'reopen') out.push({ id: `msg:${m.id}`, at: m.created_at, kind: 'reopen', post_id: m.post_id, text: 'Reopened for changes' });
+  }
+  return out.sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, 60);
 }
 
 const clean = (v: unknown, max: number) => String(v ?? '').replace(/\u0000/g, '').trim().slice(0, max);

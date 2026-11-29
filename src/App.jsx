@@ -10,7 +10,7 @@ import SignUp from '@/pages/SignUp';
 import ForgotPassword from '@/pages/ForgotPassword';
 import AuthCallback from '@/pages/AuthCallback';
 import Clients from '@/pages/Clients';
-import Plans from '@/pages/Plans';
+import Notifications from '@/pages/Notifications';
 import Settings from '@/pages/Settings';
 import Admin from '@/pages/Admin';
 import NotFound from '@/pages/NotFound';
@@ -60,7 +60,8 @@ export default function App() {
               <Route path="/" element={<Clients />} />
               <Route path="/clients/:clientId" element={<ClientCalendar />} />
               <Route path="/clients/:clientId/settings" element={<ClientSettings />} />
-              <Route path="/plans" element={<Plans />} />
+              <Route path="/plans" element={<Navigate to="/settings#plan" replace />} />
+              <Route path="/notifications" element={<Notifications />} />
               <Route path="/settings" element={<Settings />} />
               <Route path="/admin" element={<Admin />} />
             </Route>

@@ -1,7 +1,7 @@
 const assertEquals = (a: unknown, b: unknown) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${JSON.stringify(a)} !== ${JSON.stringify(b)}`); };
 const assert = (v: unknown) => { if (!v) throw new Error('assertion failed'); };
 const assertThrows = (fn: () => unknown) => { try { fn(); } catch { return; } throw new Error('expected an error'); };
-import { alertEmail, checkAttachment, cleanApproval, cleanMessage, clientView, isVisible, pickMonth, publishedText } from './reviewShape.ts';
+import { alertEmail, checkAttachment, cleanApproval, cleanMessage, clientView, isVisible, pickMonth, publishedText, toggleReaction, updatesFor } from './reviewShape.ts';
 
 const post = {
   id: 'p1', client_status: 'awaiting_review', is_placeholder: false, platforms: ['instagram', 'linkedin'], caption: 'Main caption',
@@ -22,7 +22,7 @@ Deno.test('each platform gets its own published text', () => {
 });
 
 Deno.test('the client view leaves out internal fields', () => {
-  const v = JSON.stringify(clientView(post));
+  const v = JSON.stringify(clientView(post, { count: 2 }));
   assert(!v.includes('INTERNAL') && !v.includes('SECRET') && !v.includes('ART'));
 });
 
@@ -54,4 +54,23 @@ Deno.test('alert emails escape what the client wrote', () => {
   const e = alertEmail({ clientName: "Joe's", who: 'Ana', kind: 'message', when: 'Dec 4', message: '<b>hi</b>', postTitle: 'Fold it', url: 'https://x' });
   assert(e.html.includes('&lt;b&gt;hi&lt;/b&gt;'));
   assertEquals(e.subject, "Joe's: Ana sent a message about a post (Dec 4)");
+});
+
+Deno.test('reactions: one per person, toggling off', () => {
+  let r = toggleReaction([], { emoji: '❤️', by: 'client', name: 'Ana' });
+  r = toggleReaction(r, { emoji: '👍', by: 'team', name: 'Ilan' });
+  assertEquals(r.length, 2);
+  r = toggleReaction(r, { emoji: '👍', by: 'client', name: 'ana' });
+  assertEquals(r.filter((x: any) => x.by === 'client')[0].emoji, '👍');
+  r = toggleReaction(r, { emoji: '👍', by: 'client', name: 'Ana' });
+  assertEquals(r.length, 1);
+  assertThrows(() => toggleReaction([], { emoji: '💩', by: 'client', name: 'x' }));
+});
+
+Deno.test('updates: new posts, replies and changes since approval, newest first', () => {
+  const now = Date.parse('2026-11-28T12:00:00Z');
+  const posts = [{ id: 'a', review_shared_at: '2026-11-20T10:00:00Z' }, { id: 'b', client_status: 'approved', review_approved_version: 2, version: 3, updated_at: '2026-11-27T10:00:00Z' }];
+  const msgs = [{ id: 'm', post_id: 'a', author: 'team', name: 'Ilan', message: 'Updated!', created_at: '2026-11-25T10:00:00Z' }, { id: 'c', post_id: 'a', author: 'client', message: 'hi', created_at: '2026-11-26T10:00:00Z' }];
+  const u = updatesFor(posts, msgs, 'Biz', now - 30 * 86400_000);
+  assertEquals(u.map((x: any) => x.kind), ['updated', 'reply', 'new_post']);
 });

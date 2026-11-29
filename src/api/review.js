@@ -17,7 +17,9 @@ async function call(action, body) {
 }
 
 export const review = {
-  view: (token, month) => call('view', { token, month }),
+  view: (token) => call('view', { token }),
+  chat: (token, postId) => call('chat', { token, post_id: postId }),
+  react: (token, postId, { messageId, emoji, name }) => call('react', { token, post_id: postId, message_id: messageId, emoji, name }),
   approve: (token, postId, { name, message }) => call('approve', { token, post_id: postId, name, message }),
   message: (token, postId, { name, message, attachments }) => call('message', { token, post_id: postId, name, message, attachments }),
   async upload(token, postId, file) {

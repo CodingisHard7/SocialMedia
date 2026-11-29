@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { ImageIcon, Loader2, LogOut, Upload } from 'lucide-react';
 import { backend } from '@/api/backend';
 import { useAuth } from '@/lib/AuthContext';
@@ -9,14 +9,15 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { toast } from '@/components/ui/use-toast';
 import AiSettings from '@/components/settings/AiSettings';
+import PlanBilling from '@/pages/Plans';
 import { Switch } from '@/components/ui/switch';
 import { mediaUrl, uploadAccountImage } from '@/lib/media';
 import { shrinkImage } from '@/lib/design';
 import { logoSrc } from '@/api/review';
 
-function Section({ title, description, children }) {
+function Section({ id, title, description, children }) {
   return (
-    <section className="rounded-xl border bg-card p-4 sm:p-6">
+    <section id={id} className="scroll-mt-20 rounded-xl border bg-card p-4 sm:p-6">
       <h2 className="font-semibold">{title}</h2>
       {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
       <div className="mt-5">{children}</div>
@@ -135,13 +136,17 @@ function PasswordForm() {
 export default function Settings() {
   const { user, signOut } = useAuth();
   const navigate = useNavigate();
+  const { hash } = useLocation();
+  // /settings#plan (and the old /plans page) jumps to Plan & billing.
+  useEffect(() => { if (hash) setTimeout(() => document.querySelector(hash)?.scrollIntoView({ behavior: 'smooth' }), 100); }, [hash]);
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <header>
         <h1 className="text-2xl font-semibold">Settings</h1>
-        <p className="mt-1 text-sm text-muted-foreground">Your account and the branding your clients see.</p>
+        <p className="mt-1 text-sm text-muted-foreground">Your account, your plan and the branding your clients see.</p>
       </header>
       <Section title="Profile"><ProfileForm user={user} /></Section>
+      <Section id="plan" title="Plan & billing"><PlanBilling /></Section>
       <Section title="Your branding" description="Shown to your clients on their review link."><BrandingForm user={user} /></Section>
       <Section title="AI" description="Plans months and writes captions for your clients."><AiSettings /></Section>
       <Section title="Password"><PasswordForm /></Section>

@@ -3,17 +3,18 @@
  * a sidebar from tablet width up. Safe areas keep content clear of the notch and home bar.
  */
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { CalendarDays, CreditCard, LogOut, Settings as SettingsIcon, ShieldCheck, Users } from 'lucide-react';
+import { Bell, CalendarDays, LogOut, Settings as SettingsIcon, ShieldCheck, Users } from 'lucide-react';
 import { useAuth } from '@/lib/AuthContext';
 import { useEntitlement } from '@/hooks/useEntitlement';
 import { useIsAdmin } from '@/hooks/useIsAdmin';
+import { useNotifications } from '@/hooks/useNotifications';
 import { trialDaysLeft } from '@/lib/plans';
 import { APP_NAME } from '@/lib/app';
 import { cn } from '@/lib/utils';
 
 const nav = [
   { to: '/', label: 'Clients', icon: Users, end: false, match: (p) => p === '/' || p.startsWith('/clients') },
-  { to: '/plans', label: 'Plan', longLabel: 'Plan & billing', icon: CreditCard },
+  { to: '/notifications', label: 'Notifications', icon: Bell, badge: true },
   { to: '/settings', label: 'Settings', icon: SettingsIcon },
 ];
 const adminItem = { to: '/admin', label: 'Admin', icon: ShieldCheck };
@@ -32,11 +33,16 @@ function PlanBadge() {
   const { data } = useEntitlement();
   if (!data) return null;
   return (
-    <NavLink to="/plans" className="block rounded-lg border bg-muted/50 px-3 py-2 text-xs hover:bg-muted">
+    <NavLink to="/settings#plan" className="block rounded-lg border bg-muted/50 px-3 py-2 text-xs hover:bg-muted">
       <span className="font-medium text-foreground">{data.admin_unlimited ? 'Admin' : data.plan_name}</span>
       <span className="block text-muted-foreground">{planLine(data)}</span>
     </NavLink>
   );
+}
+
+function Badge({ count, className }) {
+  if (!count) return null;
+  return <span className={cn('min-w-[18px] rounded-full bg-red-500 px-1 text-center text-[10px] font-semibold leading-[18px] text-white', className)}>{count > 99 ? '99+' : count}<span className="sr-only"> new</span></span>;
 }
 
 const isActive = (item, pathname) => (item.match ? item.match(pathname) : pathname.startsWith(item.to));
@@ -47,6 +53,7 @@ export default function AppLayout({ children }) {
   const { pathname } = useLocation();
   const isAdmin = useIsAdmin();
   const items = isAdmin ? [...nav, adminItem] : nav;
+  const { unread } = useNotifications();
   const handleSignOut = async () => { await signOut(); navigate('/login', { replace: true }); };
 
   return (
@@ -71,6 +78,7 @@ export default function AppLayout({ children }) {
               className={() => cn('flex items-center gap-2 rounded-lg px-3 py-2 text-sm',
                 isActive(item, pathname) ? 'bg-sidebar-accent font-medium text-sidebar-accent-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground')}>
               <item.icon className="h-4 w-4" aria-hidden="true" />{item.longLabel || item.label}
+              {item.badge && <Badge count={unread} className="ml-auto" />}
             </NavLink>
           ))}
         </nav>
@@ -96,7 +104,7 @@ export default function AppLayout({ children }) {
           return (
             <NavLink key={item.to} to={item.to} aria-current={active ? 'page' : undefined}
               className={cn('flex min-h-[56px] flex-col items-center justify-center gap-0.5 text-[11px]', active ? 'font-medium text-primary' : 'text-muted-foreground')}>
-              <item.icon className="h-5 w-5" aria-hidden="true" />{item.label}
+              <span className="relative"><item.icon className="h-5 w-5" aria-hidden="true" />{item.badge && <Badge count={unread} className="absolute -right-3 -top-1.5" />}</span>{item.label}
             </NavLink>
           );
         })}

@@ -13,7 +13,8 @@ import { cn } from '@/lib/utils';
 
 const PAID = ['starter', 'growth', 'pro'];
 
-export default function Plans() {
+/** Plan & billing: shown inside Settings (it used to be its own page). */
+export default function PlanBilling() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const { data: status, isLoading, error } = useEntitlement();
@@ -64,13 +65,10 @@ export default function Plans() {
   const days = status.plan_id === 'trial' ? trialDaysLeft(status.trial_ends_at) : null;
 
   return (
-    <div className="mx-auto max-w-5xl space-y-8">
-      <header>
-        <h1 className="text-2xl font-semibold">Plan & billing</h1>
-        <p className="mt-1 text-sm text-muted-foreground">Plans are priced by how many clients you manage. Every plan includes every feature.</p>
-      </header>
+    <div className="space-y-6">
+      <p className="text-sm text-muted-foreground">Plans are priced by how many clients you manage. Every plan includes every feature.</p>
 
-      <section aria-label="Your plan" className="flex flex-col justify-between gap-4 rounded-xl border bg-card p-5 sm:flex-row sm:items-center">
+      <section aria-label="Your plan" className="flex flex-col justify-between gap-4 rounded-xl border bg-muted/30 p-4 sm:flex-row sm:items-center">
         <div>
           <p className="text-sm text-muted-foreground">Current plan</p>
           <p className="text-xl font-semibold">{status.plan_name}</p>
@@ -94,13 +92,13 @@ export default function Plans() {
         </p>
       )}
 
-      <section aria-label="Plans" className="grid gap-5 md:grid-cols-3">
+      <section aria-label="Plans" className="grid gap-4 lg:grid-cols-3">
         {plans.map((plan) => {
           const current = subscribed && status.plan_id === plan.id;
           return (
-            <article key={plan.id} className={cn('flex flex-col rounded-xl border bg-card p-6 shadow-sm', current && 'border-2 border-primary')}>
+            <article key={plan.id} className={cn('flex flex-col rounded-xl border bg-card p-5', current && 'border-2 border-primary')}>
               <div className="flex items-center justify-between">
-                <h2 className="text-lg font-semibold">{plan.name}</h2>
+                <h3 className="text-lg font-semibold">{plan.name}</h3>
                 {current && <Badge>Current</Badge>}
               </div>
               <p className="mt-2 text-3xl font-semibold">{plan.max_clients}<span className="text-base font-normal text-muted-foreground"> clients</span></p>
@@ -110,7 +108,7 @@ export default function Plans() {
                   <li key={line} className="flex gap-2 text-sm"><Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />{line}</li>
                 ))}
               </ul>
-              <Button className="mt-6 w-full" variant={current ? 'outline' : 'default'} disabled={current}
+              <Button className="mt-6 h-11 w-full" variant={current ? 'outline' : 'default'} disabled={current}
                 onClick={subscribed ? manage : () => choose(plan.id)}>
                 {current ? 'Your plan' : subscribed ? 'Switch plan' : 'Choose plan'}
               </Button>
@@ -119,8 +117,8 @@ export default function Plans() {
         })}
       </section>
 
-      <section aria-label="Posting add-on" className="rounded-xl border bg-card p-6">
-        <h2 className="font-semibold">Posting add-on</h2>
+      <section aria-label="Posting add-on" className="rounded-xl border p-4">
+        <h3 className="font-semibold">Posting add-on</h3>
         <p className="mt-1 text-sm text-muted-foreground">
           Automatic publishing to Instagram, Facebook, LinkedIn and TikTok, priced per client. Without it, every post has a ready-to-post panel.
         </p>

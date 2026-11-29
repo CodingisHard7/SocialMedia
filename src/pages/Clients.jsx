@@ -75,7 +75,7 @@ export default function Clients() {
           )}
         </div>
         {atLimit || inactive
-          ? <Button asChild variant="outline"><Link to="/plans">{inactive ? 'Choose a plan' : 'Upgrade to add more'}</Link></Button>
+          ? <Button asChild variant="outline"><Link to="/settings#plan">{inactive ? 'Choose a plan' : 'Upgrade to add more'}</Link></Button>
           : <Button onClick={() => setAdding(true)}><Plus className="mr-1 h-4 w-4" aria-hidden="true" />Add client</Button>}
       </header>
 

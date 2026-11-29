@@ -139,6 +139,23 @@ export const backend = {
     },
   },
 
+  /** The Notifications page: client activity on review links and finished designs, last 30 days. */
+  notifications: {
+    async list() {
+      const since = new Date(Date.now() - 30 * 86400_000).toISOString();
+      const [messages, runs] = await Promise.all([
+        db().from('review_messages').select('id, post_id, client_id, author, kind, name, message, attachments, created_at, posts(topic, headline, media)')
+          .eq('author', 'client').gte('created_at', since).order('created_at', { ascending: false }).limit(200),
+        db().from('design_runs').select('id, post_id, client_id, status, error, png_key, updated_at, posts(topic, headline)')
+          .eq('kind', 'design').in('status', ['ready', 'failed']).is('parent_id', null).gte('updated_at', since).order('updated_at', { ascending: false }).limit(100),
+      ]);
+      return { messages: unwrap(messages) || [], runs: unwrap(runs) || [] };
+    },
+    async markSeen(userId) {
+      return unwrap(await db().from('account_settings').update({ notifications_seen_at: new Date().toISOString() }).eq('user_id', userId).select('notifications_seen_at').single());
+    },
+  },
+
   accountSettings: {
     async get(userId) {
       return unwrap(await db().from('account_settings').select('*').eq('user_id', userId).single());
@@ -209,6 +226,7 @@ export const backend = {
     share: async (postIds, share = true) => unwrap(await db().rpc('share_posts', { post_ids: postIds, share })),
     reopen: async (postId) => unwrap(await db().rpc('reopen_post', { target_post_id: postId })),
     markSeen: async (postId) => unwrap(await db().rpc('mark_review_seen', { target_post_id: postId })),
+    react: async (messageId, emoji, name) => unwrap(await db().rpc('react_review_message', { target_message_id: messageId, emoji, reactor_name: name })),
     async messages(postId) {
       return unwrap(await db().from('review_messages').select('*').eq('post_id', postId).order('created_at', { ascending: true }));
     },

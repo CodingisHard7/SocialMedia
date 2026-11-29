@@ -2,9 +2,11 @@
  * The client review link: the public side. Anyone holding a link's token can read the posts the
  * user sent for review, approve them, and chat about them. No login; the token is the key.
  *
- *   POST view     {token, month?}                                 the page
+ *   POST view     {token}                                         the page: every post sent for review, and recent updates
+ *   POST chat     {token, post_id}                                one post's chat
  *   POST approve  {token, post_id, name, message?}                approve the post as it is now
  *   POST message  {token, post_id, name, message, attachments?}   a chat message (photos/videos uploaded via the Worker)
+ *   POST react    {token, post_id, message_id, emoji, name}       an emoji reaction on a message (again removes it)
  *   POST upload   {token, post_id, mime, bytes, name}             a storage key for one attachment (called by the Worker)
  *
  * The user hears about approvals and messages by email, unless they turned it off in Settings.
@@ -13,7 +15,7 @@
  */
 import { adminClient } from '../_shared/auth.ts';
 import { json, handleOptions } from '../_shared/http.ts';
-import { alertEmail, checkAttachment, cleanApproval, cleanMessage, clientView, isVisible, pickMonth } from '../_shared/reviewShape.ts';
+import { alertEmail, checkAttachment, cleanApproval, cleanMessage, clientView, isVisible, messageView, toggleReaction, updatesFor } from '../_shared/reviewShape.ts';
 
 class HttpError extends Error { constructor(message: string, public status = 400) { super(message); } }
 // deno-lint-ignore no-explicit-any
@@ -45,21 +47,48 @@ async function view(body: Row) {
   const ctx = await linkFor(body.token);
   const db = adminClient();
   const { data: rows } = await db.from('posts').select('*').eq('client_id', ctx.client.id).neq('client_status', 'not_shared')
-    .eq('is_placeholder', false).order('scheduled_for', { ascending: true }).limit(500);
-  const visible = (rows || []).filter(isVisible);
-  const months = [...new Set(visible.map((p) => p.month))].sort();
-  const month = pickMonth(months, body.month);
-  const posts = visible.filter((p) => p.month === month);
+    .eq('is_placeholder', false).order('scheduled_for', { ascending: true }).limit(400);
+  const posts = (rows || []).filter(isVisible);
   const { data: messages } = posts.length
-    ? await db.from('review_messages').select('*').in('post_id', posts.map((p) => p.id)).order('created_at', { ascending: true })
+    ? await db.from('review_messages').select('id, post_id, author, kind, name, message, created_at').in('post_id', posts.map((p) => p.id))
+      .order('created_at', { ascending: false }).limit(2000)
     : { data: [] };
+  const stats = new Map<string, { count: number; last: string | null }>();
+  for (const m of messages || []) {
+    const s = stats.get(m.post_id) || { count: 0, last: null };
+    if (m.kind === 'message') { s.count += 1; s.last = s.last || m.created_at; }
+    stats.set(m.post_id, s);
+  }
   const business = ctx.account.business_name || '';
   return json({
     business: { name: business, logo: ctx.account.logo_url || null, color: ctx.account.brand_color || null },
     client: { name: ctx.client.name, logo: ctx.client.brand?.logo?.key || null, timezone: ctx.client.timezone || 'America/New_York' },
-    months, month,
-    posts: posts.map((p) => clientView(p, (messages || []).filter((m) => m.post_id === p.id), business)),
+    now: new Date().toISOString(),
+    posts: posts.map((p) => clientView(p, stats.get(p.id))),
+    updates: updatesFor(posts, messages || [], business),
   });
+}
+
+async function chatFor(ctx: Row, post: Row) {
+  const { data } = await adminClient().from('review_messages').select('*').eq('post_id', post.id).order('created_at', { ascending: true }).limit(500);
+  return { messages: (data || []).map((m) => messageView(m, ctx.account.business_name || '')), locked: post.client_status === 'approved' };
+}
+
+async function chat(body: Row) {
+  const ctx = await linkFor(body.token);
+  return json(await chatFor(ctx, await postFor(ctx, body.post_id)));
+}
+
+async function react(body: Row) {
+  const ctx = await linkFor(body.token);
+  const post = await postFor(ctx, body.post_id);
+  const name = String(body.name || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  if (name.length < 2) throw new HttpError('Add your name first.');
+  const db = adminClient();
+  const { data: m } = await db.from('review_messages').select('id, reactions').eq('id', String(body.message_id || '')).eq('post_id', post.id).maybeSingle();
+  if (!m) throw new HttpError('Message not found.', 404);
+  await db.from('review_messages').update({ reactions: toggleReaction(m.reactions || [], { emoji: String(body.emoji || ''), by: 'client', name }) }).eq('id', m.id);
+  return json(await chatFor(ctx, post));
 }
 
 async function approve(body: Row) {
@@ -78,7 +107,7 @@ async function approve(body: Row) {
     ...(input.message ? { review_unseen: (post.review_unseen || 0) + 1 } : {}),
   }).eq('id', post.id);
   await alert(ctx, post, { kind: 'approve', who: input.name, message: input.message });
-  return view({ ...body, month: post.month });
+  return view(body);
 }
 
 async function message(body: Row) {
@@ -103,7 +132,7 @@ async function message(body: Row) {
   await db.from('posts').update({ review_unseen: (post.review_unseen || 0) + 1 }).eq('id', post.id);
   // One email per burst of messages on a post, not one per message.
   if (!recent) await alert(ctx, post, { kind: 'message', who: input.name, message: input.message || (input.attachments.length ? '(sent a photo)' : '') });
-  return view({ ...body, month: post.month });
+  return json(await chatFor(ctx, post));
 }
 
 async function upload(body: Row) {
@@ -176,6 +205,8 @@ Deno.serve(async (req) => {
   try {
     const body = await req.json().catch(() => ({}));
     if (action === 'view') return await view(body);
+    if (action === 'chat') return await chat(body);
+    if (action === 'react') return await react(body);
     if (action === 'approve') return await approve(body);
     if (action === 'message') return await message(body);
     if (action === 'upload') return await upload(body);
