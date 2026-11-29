@@ -16,7 +16,7 @@
  */
 import { adminClient, authenticatedContext } from '../_shared/auth.ts';
 import { json, handleOptions } from '../_shared/http.ts';
-import { alertEmail, checkAttachment, cleanEmails, clientUpdateEmail, cleanApproval, cleanMessage, clientView, isVisible, messageView, toggleReaction, updatesFor } from '../_shared/reviewShape.ts';
+import { alertEmail, checkAttachment, cleanEmails, clientUpdateEmail, newSinceNotify, cleanApproval, cleanMessage, clientView, isVisible, messageView, toggleReaction, updatesFor } from '../_shared/reviewShape.ts';
 
 class HttpError extends Error { constructor(message: string, public status = 400) { super(message); } }
 // deno-lint-ignore no-explicit-any
@@ -151,7 +151,7 @@ async function upload(body: Row) {
   return json({ key, mime });
 }
 
-/** "Notify client": the user emails the client about one post. Only on request, at most once a minute. */
+/** "Notify client": the user emails the client about one post. Only when something changed or they wrote since the last one. */
 async function notify(req: Request, body: Row) {
   let user;
   try { ({ user } = await authenticatedContext(req)); } catch { throw new HttpError('Please sign in again.', 401); }
@@ -159,7 +159,10 @@ async function notify(req: Request, body: Row) {
   const { data: post } = await db.from('posts').select('*').eq('id', String(body.post_id || '')).eq('user_id', user.id).maybeSingle();
   if (!post) throw new HttpError('Post not found.', 404);
   if (!isVisible(post)) throw new HttpError('Send the post for review first.', 409);
-  if (post.review_notified_at && Date.now() - Date.parse(post.review_notified_at) < 60_000) throw new HttpError('The client was just notified. Try again in a minute.', 429);
+  const { data: team } = post.review_notified_at
+    ? await db.from('review_messages').select('created_at').eq('post_id', post.id).or('author.eq.team,kind.eq.reopen').gt('created_at', post.review_notified_at).limit(1)
+    : { data: [] };
+  if (!newSinceNotify(post, team || [])) throw new HttpError('The client already has the latest. Make a change or send a message to notify them again.', 409);
   const [{ data: client }, { data: link }, { data: account }] = await Promise.all([
     db.from('clients').select('id, name, timezone, review_emails').eq('id', post.client_id).single(),
     db.from('review_links').select('token, enabled').eq('client_id', post.client_id).maybeSingle(),
@@ -178,7 +181,7 @@ async function notify(req: Request, body: Row) {
   for (const address of to) if (await sendEmail({ to: address, ...mail })) sent += 1;
   if (!sent) throw new HttpError('The email didn\'t go out. Check the Email card on the Admin page.', 503);
   const at = new Date().toISOString();
-  await db.from('posts').update({ review_notified_at: at }).eq('id', post.id);
+  await db.from('posts').update({ review_notified_at: at, review_notified_version: post.version }).eq('id', post.id);
   return json({ sent, to, at });
 }
 

@@ -162,3 +162,16 @@ export function clientUpdateEmail(o: { business: string; clientName: string; whe
   const text = `${who} published an update on ${about}.\n\nOpen the post: ${o.url}`;
   return { subject, html, text };
 }
+
+/**
+ * Is there anything new to tell the client since the last "Notify client" email? A saved change
+ * (the post's version went up), a message from the user, or the post was (re)sent for review.
+ * The first email is always allowed.
+ */
+export function newSinceNotify(post: any, teamMessages: { created_at: string }[] = []) {
+  if (!post.review_notified_at) return true;
+  const at = Date.parse(post.review_notified_at);
+  if (post.review_notified_version == null || post.version > post.review_notified_version) return true;
+  if (post.review_shared_at && Date.parse(post.review_shared_at) > at) return true;
+  return teamMessages.some((m) => Date.parse(m.created_at) > at);
+}

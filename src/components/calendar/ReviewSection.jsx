@@ -11,7 +11,7 @@ import { useAuth } from '@/lib/AuthContext';
 import { Button } from '@/components/ui/button';
 import { toast } from '@/components/ui/use-toast';
 import { mediaUrl } from '@/lib/media';
-import { reviewState } from '@/lib/reviewStatus';
+import { notifyState, reviewState } from '@/lib/reviewStatus';
 import ChatThread, { Composer } from '@/components/review/ChatThread';
 
 const notifiedLabel = (iso) => new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
@@ -27,7 +27,7 @@ const threadOf = (messages) => messages.map((m) => {
   };
 });
 
-export default function ReviewSection({ post: initial, clientId }) {
+export default function ReviewSection({ post: initial, clientId, dirty = false }) {
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const [chatOpen, setChatOpen] = useState(false);
@@ -36,6 +36,7 @@ export default function ReviewSection({ post: initial, clientId }) {
   const { data: profile } = useQuery({ queryKey: ['profile', user.id], queryFn: () => backend.profile.get(user.id) });
   const { data: client } = useQuery({ queryKey: ['client', clientId], queryFn: () => backend.clients.get(clientId) });
   const clientEmails = client?.review_emails || [];
+  const canNotify = notifyState({ post, messages, emails: clientEmails, dirty });
   const state = reviewState(post);
   const unseen = post.review_unseen || 0;
   const comments = messages.filter((m) => m.kind === 'message' || m.message).length;
@@ -96,7 +97,7 @@ export default function ReviewSection({ post: initial, clientId }) {
           </Button>
         )}
         {state.key !== 'not_shared' && (
-          <Button type="button" variant="outline" className="h-10 flex-1" disabled={notify.isPending || !clientEmails.length} onClick={() => notify.mutate()}>
+          <Button type="button" variant="outline" className="h-10 flex-1" disabled={notify.isPending || !canNotify.can} onClick={() => notify.mutate()}>
             {notify.isPending ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <BellRing className="mr-1.5 h-4 w-4" />}Notify client
           </Button>
         )}
@@ -107,8 +108,14 @@ export default function ReviewSection({ post: initial, clientId }) {
           </Button>
         )}
       </div>
-      {state.key !== 'not_shared' && client && !clientEmails.length && <p className="text-xs text-muted-foreground">To use Notify client, add the client&apos;s email in their Details tab.</p>}
-      {state.key !== 'not_shared' && post.review_notified_at && <p className="text-xs text-muted-foreground">Client last notified {notifiedLabel(post.review_notified_at)}.</p>}
+      {state.key !== 'not_shared' && client && (
+        <p className="text-xs text-muted-foreground">
+          {canNotify.reason === 'no_email' && 'To use Notify client, add the client\'s email in their Details tab.'}
+          {canNotify.reason === 'unsaved' && 'Save your changes to notify the client.'}
+          {canNotify.reason === 'up_to_date' && `Client notified ${notifiedLabel(post.review_notified_at)}. Make a change or send a message to notify them again.`}
+          {canNotify.can && post.review_notified_at && `Client last notified ${notifiedLabel(post.review_notified_at)}.`}
+        </p>
+      )}
       {post.is_placeholder && state.key === 'not_shared' && <p className="text-xs text-muted-foreground">Placeholders can&apos;t be sent. Turn off Placeholder first.</p>}
       {chatOpen && (
         <div className="space-y-3 border-t pt-3">

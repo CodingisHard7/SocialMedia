@@ -28,3 +28,22 @@ describe('parseEmails', () => {
     expect(parseEmails('a@b.co c@d.co e@f.co g@h.co i@j.co k@l.co').tooMany).toBe(true);
   });
 });
+
+describe('notifyState', () => {
+  const post = { version: 4, review_notified_at: '2026-12-01T10:00:00Z', review_notified_version: 4, review_shared_at: '2026-11-30T10:00:00Z' };
+  const emails = ['a@b.co'];
+  it('needs an email and a saved post', async () => {
+    const { notifyState } = await import('./reviewStatus');
+    expect(notifyState({ post: { version: 1 } }).reason).toBe('no_email');
+    expect(notifyState({ post: { version: 1 }, emails, dirty: true }).reason).toBe('unsaved');
+    expect(notifyState({ post: { version: 1 }, emails }).can).toBe(true);
+  });
+  it('only when something is new since the last email', async () => {
+    const { notifyState } = await import('./reviewStatus');
+    expect(notifyState({ post, emails }).reason).toBe('up_to_date');
+    expect(notifyState({ post: { ...post, version: 5 }, emails }).can).toBe(true);
+    expect(notifyState({ post, emails, messages: [{ author: 'client', kind: 'message', created_at: '2026-12-02T00:00:00Z' }] }).can).toBe(false);
+    expect(notifyState({ post, emails, messages: [{ author: 'team', kind: 'message', created_at: '2026-12-02T00:00:00Z' }] }).can).toBe(true);
+    expect(notifyState({ post, emails, messages: [{ author: 'system', kind: 'reopen', created_at: '2026-12-02T00:00:00Z' }] }).can).toBe(true);
+  });
+});

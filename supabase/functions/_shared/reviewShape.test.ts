@@ -1,7 +1,7 @@
 const assertEquals = (a: unknown, b: unknown) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${JSON.stringify(a)} !== ${JSON.stringify(b)}`); };
 const assert = (v: unknown) => { if (!v) throw new Error('assertion failed'); };
 const assertThrows = (fn: () => unknown) => { try { fn(); } catch { return; } throw new Error('expected an error'); };
-import { alertEmail, cleanEmails, clientUpdateEmail, checkAttachment, cleanApproval, cleanMessage, clientView, isVisible, pickMonth, publishedText, toggleReaction, updatesFor } from './reviewShape.ts';
+import { alertEmail, cleanEmails, newSinceNotify, clientUpdateEmail, checkAttachment, cleanApproval, cleanMessage, clientView, isVisible, pickMonth, publishedText, toggleReaction, updatesFor } from './reviewShape.ts';
 
 const post = {
   id: 'p1', client_status: 'awaiting_review', is_placeholder: false, platforms: ['instagram', 'linkedin'], caption: 'Main caption',
@@ -86,4 +86,14 @@ Deno.test('notify email says who published and links the post', () => {
   assert(m.html.includes('href="https://x/review/t?post=p1"'));
   assert(m.html.includes('Joe&#39;s Pizza') || m.html.includes("Joe's Pizza"));
   assertEquals(clientUpdateEmail({ business: '', clientName: 'A', when: '', url: 'u' }).subject, 'Your social media team published an update');
+});
+
+Deno.test('notify only when something is new', () => {
+  const p = { version: 4, review_notified_at: '2026-12-01T10:00:00Z', review_notified_version: 4, review_shared_at: '2026-11-30T10:00:00Z' };
+  assert(newSinceNotify({ version: 4 }));
+  assert(!newSinceNotify(p));
+  assert(!newSinceNotify(p, [{ created_at: '2026-12-01T09:00:00Z' }]));
+  assert(newSinceNotify(p, [{ created_at: '2026-12-01T11:00:00Z' }]));
+  assert(newSinceNotify({ ...p, version: 5 }));
+  assert(newSinceNotify({ ...p, review_shared_at: '2026-12-02T10:00:00Z' }));
 });

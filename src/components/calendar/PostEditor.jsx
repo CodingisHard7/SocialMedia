@@ -22,6 +22,10 @@ import { deleteMedia } from '@/lib/media';
 import { formatForMedia, parseHashtags, postWarnings } from '@/lib/post';
 import { platformsFor } from '@/lib/rules';
 
+/** Same values, ignoring key order and empty-vs-missing text. */
+const norm = (v) => (v == null ? '' : Array.isArray(v) ? v.map(norm) : typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, norm(v[k])])) : v);
+const sameForm = (a, b) => JSON.stringify(norm(a)) === JSON.stringify(norm(b));
+
 const FIELDS = ['post_type', 'format', 'platforms', 'topic', 'headline', 'caption', 'caption_overrides', 'same_caption',
   'link_url', 'visual_notes', 'notes', 'is_placeholder', 'media'];
 
@@ -30,20 +34,24 @@ export default function PostEditor({ clientId, post, rules, open, onClose, onSav
   const [f, setF] = useState(null);
   const uploadedThisSession = useRef(new Set());
 
+  // The form as the saved post would fill it; anything different is an unsaved change.
+  const formOf = (p) => ({
+    ...Object.fromEntries(FIELDS.map((k) => [k, p[k]])),
+    scheduled_for: toZonedInput(p.scheduled_for, tz),
+    hashtags: (p.hashtags || []).join(' '),
+    caption_overrides: p.caption_overrides || {},
+    media: p.media || [],
+  });
+
   useEffect(() => {
     if (!post) return;
-    setF({
-      ...Object.fromEntries(FIELDS.map((k) => [k, post[k]])),
-      scheduled_for: toZonedInput(post.scheduled_for, tz),
-      hashtags: (post.hashtags || []).join(' '),
-      caption_overrides: post.caption_overrides || {},
-      media: post.media || [],
-    });
+    setF(formOf(post));
     uploadedThisSession.current = new Set();
-  }, [post?.id, open, tz]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [post?.id, post?.updated_at, open, tz]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!post || !f) return null;
   const up = (patch) => setF((prev) => ({ ...prev, ...patch }));
+  const dirty = !!post.id && !sameForm(f, formOf(post));
   const platformOpts = Object.entries(PLATFORM_LABEL);
   const warnings = postWarnings({ ...f, hashtags: parseHashtags(f.hashtags) });
 
@@ -139,7 +147,7 @@ export default function PostEditor({ clientId, post, rules, open, onClose, onSav
                     {warnings.map((w) => <p key={w} className="flex gap-2"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />{w}</p>)}
                   </div>
                 )}
-                {post.id && <ReviewSection key={post.id} post={post} clientId={clientId} />}
+                {post.id && <ReviewSection key={post.id} post={post} clientId={clientId} dirty={dirty} />}
               </div>
             </div>
           </div>

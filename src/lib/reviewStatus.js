@@ -47,3 +47,19 @@ export function parseEmails(text) {
   const good = [...new Set(parts.filter((e) => e.length <= 254 && EMAIL_RE.test(e)))];
   return { emails: good.slice(0, 5), invalid: parts.filter((e) => !EMAIL_RE.test(e)), tooMany: good.length > 5 };
 }
+
+/**
+ * Can the user press "Notify client" now? Only when the post is saved, the client has an email,
+ * and there's something new since the last email: a saved change, a message from the user, a
+ * reopen, or the post was (re)sent for review. The server checks the same rule.
+ */
+export function notifyState({ post, messages = [], emails = [], dirty = false }) {
+  if (!emails.length) return { can: false, reason: 'no_email' };
+  if (dirty) return { can: false, reason: 'unsaved' };
+  if (!post.review_notified_at) return { can: true };
+  const at = Date.parse(post.review_notified_at);
+  const fresh = post.review_notified_version == null || post.version > post.review_notified_version
+    || (post.review_shared_at && Date.parse(post.review_shared_at) > at)
+    || messages.some((m) => (m.author === 'team' || m.kind === 'reopen') && Date.parse(m.created_at) > at);
+  return fresh ? { can: true } : { can: false, reason: 'up_to_date' };
+}
